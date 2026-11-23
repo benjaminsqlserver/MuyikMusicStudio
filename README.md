@@ -1,0 +1,72 @@
+# Muyik Music Studio
+
+AI-powered music separation, analysis and practice platform for musicians, singers, worship teams, arrangers and producers.
+
+| Layer | Technology | Folder |
+|---|---|---|
+| Web frontend | Next.js 15 (React 19, TypeScript, Tailwind CSS 4), WaveSurfer.js, Web Audio API, Web MIDI, SignalR client | `frontend/` |
+| Main backend | ASP.NET Core 10 Web API (C#), EF Core 10, SignalR, JWT auth, background processing workers | `backend/MuyikMusicStudio.Api` |
+| AI microservice | Python 3 + FastAPI, Demucs (PyTorch), faster-whisper, librosa, FFmpeg / Rubber Band | `ai-service/` |
+| Database & audio storage | Microsoft SQL Server 2019+ — **every audio file is stored in `AudioFiles.AudioData` (VARBINARY(MAX), optional FILESTREAM)** | `database/`, EF migrations |
+
+## Features
+
+- **Audio upload** — chunked, resumable uploads streamed straight into SQL Server (`UPDATE … AudioData.WRITE`), magic-byte validation, plan-based size limits.
+- **AI stem separation** — Demucs `htdemucs` (2/4 stems) and `htdemucs_6s` (6 stems: vocals, drums, bass, guitar, piano, other). Every stem becomes its own `AudioFiles` row + `AudioStems` + `AudioFileVersions` record. Originals are never overwritten.
+- **Multitrack studio** — synchronised playback of any number of tracks with per-track mute / solo / volume / pan, waveform lanes, timeline ruler, zoom, chord lane, lyric lane, Simple Practice Mode and Advanced Production Mode, multitrack mixdown export.
+- **Streaming** — HTTP range requests served from SQL Server (`SUBSTRING` + `SequentialAccess`) so seeking works without downloading whole files.
+- **Practice studio** — pitch-preserving tempo (50–150 %), transposition to any of the 12 keys (instant chord transposition + high-quality Rubber Band render), A/B loops, saved sections, metronome with any time signature, count-in, visual beats, practice log.
+- **Music intelligence** — BPM, time signature, key (with alternatives & confidence), chord recognition (triads, 6ths, 7ths, 9/11/13, sus, altered 7♭9/7♯9/7♯5/7♭5, slash chords/inversions) with confidence scores, Viterbi smoothing, progression & Roman-numeral analysis, piano + guitar diagrams with alternative voicings, chord dictionary.
+- **Lyrics** — Whisper transcription with word timestamps, multi-language, synchronised display with word highlighting, manual editing, TXT/DOCX/PDF export.
+- **Mastering** — 7 genre presets (Gospel Worship, Contemporary Gospel, African Gospel & Highlife, Jazz, Pop, Acoustic, Classical), loudness targeting (two-pass, measured), EQ, compression, stereo width, noise reduction, true-peak limiting, WAV/FLAC/MP3 at plan-limited quality, A/B comparison.
+- **Voice Studio** — record over the track (count-in), import vocals, pitch analysis (pYIN), clean-up (de-noise, de-ess, compression, optional reverb), timing alignment to a reference, diatonic harmony generation from the user's own consented voice.
+- **Virtual piano** — playable keyboard (mouse, computer keys, Web MIDI), chord & inversion playback, scale display, live chord recognition.
+- **Accounts & plans** — registration, JWT auth, password reset, profiles, preferences, FREE / PRO / STUDIO plans with admin-configurable limits, usage tracking, payments ledger.
+- **Administration** — plan editor, users (roles, plan, disable), payment approval, processing queue, audit log, storage & transaction-log monitoring, one-click verified backups.
+- **Real-time** — SignalR pushes job progress/completion to the browser.
+
+## Quick start (development, Windows)
+
+Prerequisites: SQL Server 2019+ (any edition incl. Developer/Express), .NET SDK 10, Node 20+, Python 3.11+, FFmpeg on `PATH`.
+
+```powershell
+# 1. AI service  (http://localhost:8001)
+cd ai-service
+py -3 -m venv .venv
+.\.venv\Scripts\python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+.\.venv\Scripts\python -m pip install -r requirements.txt
+$env:AI_SERVICE_KEY="dev-ai-service-key"; $env:WHISPER_MODEL="base"
+.\.venv\Scripts\python -m uvicorn app.main:app --port 8001
+
+# 2. API  (http://localhost:5080, Swagger UI at /swagger) - creates/migrates the DB and seeds plans + admin
+cd backend\MuyikMusicStudio.Api
+dotnet run --launch-profile http
+
+# 3. Frontend  (http://localhost:3000)
+cd frontend
+npm install
+npm run dev
+```
+
+Development admin login (from `appsettings.Development.json`): `admin@muyik.local` / `Admin12345!` — change it.
+The connection string defaults to the local default instance with Windows authentication (`Server=.`).
+
+First model use downloads Demucs (~80 MB) and Whisper weights into the user cache.
+
+## Tests
+
+```powershell
+cd backend; dotnet test                      # 36 unit + integration tests against a real SQL Server test DB
+cd ai-service; .\.venv\Scripts\python -m pytest -q   # 9 tests: analysis accuracy, DSP ops, auth, safety
+cd frontend; npm run build                   # type-check + lint + production build
+```
+
+The backend integration tests create and drop `MuyikMusicStudio_Tests` on the local server (override with `MUYIK_TEST_SQL`). They exercise real chunked uploads into VARBINARY(MAX), range streaming, the background worker, plan gating, retries, lyrics export, project deletion and admin endpoints; only the Python service is faked.
+
+## Documentation
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — layers, SQL Server audio storage design, processing workflow
+- [docs/API.md](docs/API.md) — REST + SignalR reference (live OpenAPI at `/openapi/v1.json`, UI at `/swagger`)
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — production configuration, hosting, scaling, security checklist
+- [docs/ADMINISTRATION.md](docs/ADMINISTRATION.md) — admin console, plans, backups/restore, storage growth, troubleshooting
+- `database/` — create-database, FILESTREAM migration, backup, restore, maintenance scripts, full schema script

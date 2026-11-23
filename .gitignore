@@ -1,0 +1,13 @@
+bin/
+obj/
+*.user
+.vs/
+TestResults/
+node_modules/
+.next/
+frontend/.env.local
+.venv/
+__pycache__/
+.pytest_cache/
+*.bak
+*.trn

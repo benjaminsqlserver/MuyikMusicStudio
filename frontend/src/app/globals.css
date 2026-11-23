@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+/* Muyik Music Studio brand: deep night-blue surfaces, warm gold accent ("brass"), teal for audio/waveforms. */
+:root {
+  --bg: #0a0c12;
+  --surface: #121620;
+  --surface-2: #1a2030;
+  --border: #262e42;
+  --text: #e9ecf4;
+  --muted: #8b93a7;
+  --accent: #f2b33d;
+  --accent-ink: #1b1405;
+  --teal: #2fd3b5;
+  --rose: #f0657a;
+  --violet: #9b8cff;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--border);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-teal: var(--teal);
+  --color-rose: var(--rose);
+  --color-violet: var(--violet);
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Inter", system-ui, sans-serif;
+}
+
+html, body { background: var(--bg); color: var(--text); }
+body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+
+input[type="range"] { accent-color: var(--accent); }
+::selection { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+
+.scrollbar-thin::-webkit-scrollbar { height: 8px; width: 8px; }
+.scrollbar-thin::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; }
+
+.brand-gradient {
+  background: radial-gradient(1200px 500px at 15% -10%, rgba(242, 179, 61, 0.14), transparent 60%),
+              radial-gradient(900px 500px at 100% 0%, rgba(47, 211, 181, 0.10), transparent 60%);
+}

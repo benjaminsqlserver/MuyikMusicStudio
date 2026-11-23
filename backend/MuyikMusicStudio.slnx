@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="MuyikMusicStudio.Api/MuyikMusicStudio.Api.csproj" />
+  <Project Path="MuyikMusicStudio.Tests/MuyikMusicStudio.Tests.csproj" />
+</Solution>

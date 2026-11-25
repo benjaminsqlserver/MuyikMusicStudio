@@ -4,8 +4,11 @@ import { api, audioUrl, ChordsResponse, Job, NotesResponse, ProjectDetail } from
 import { MultitrackPlayer } from "@/lib/player";
 import { useJobUpdates } from "@/lib/realtime";
 
+/** What is heard: the whole recording, or only the bass and / or keyboard player. */
+export type Mix = "full" | "both" | "bass" | "keys";
+
 /** Song data, audio playback and "play just this part" shared by the chord stage and the notes stage. */
-export function useStageSong(id: string, withNotes = false) {
+export function useStageSong(id: string, withNotes = false, withParts = false) {
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [chords, setChords] = useState<ChordsResponse | null>(null);
   const [notes, setNotes] = useState<NotesResponse | null>(null);
@@ -13,6 +16,7 @@ export function useStageSong(id: string, withNotes = false) {
   const [notice, setNotice] = useState<string | null>(null);
   const [time, setTime] = useState(0);
   const [player, setPlayer] = useState<MultitrackPlayer | null>(null);
+  const [mix, setMix] = useState<Mix>("full");
   const [, force] = useState(0);
   const stopAt = useRef<number | null>(null);
 
@@ -25,7 +29,7 @@ export function useStageSong(id: string, withNotes = false) {
       ]);
       setDetail(d);
       setChords(c);
-      setNotes((old) => (n && old?.noteTranscriptionId === n.noteTranscriptionId ? old : n ?? null));
+      setNotes((old) => (n && old?.noteTranscriptionId === n.noteTranscriptionId && old.keysAudioFileId === n.keysAudioFileId && old.bassAudioFileId === n.bassAudioFileId ? old : n ?? null));
     } catch (e) { setError((e as Error).message); }
   }, [id, withNotes]);
   useEffect(() => { reload(); }, [reload]);
@@ -56,6 +60,22 @@ export function useStageSong(id: string, withNotes = false) {
     return () => { p.onTime = undefined; p.onState = undefined; p.dispose(); setPlayer(null); };
   }, [audioId]);
 
+  // The isolated players run in step with the recording, so switching what is heard never interrupts the music.
+  const bassId = withParts ? notes?.bassAudioFileId : undefined, keysId = withParts ? notes?.keysAudioFileId : undefined;
+  const hasParts = !!(bassId && keysId);
+  useEffect(() => {
+    if (!player || !bassId || !keysId) return;
+    player.addTrack(bassId, "Bass", audioUrl(bassId), { muted: true });
+    player.addTrack(keysId, "Keyboard", audioUrl(keysId), { muted: true });
+    return () => { player.removeTrack(bassId); player.removeTrack(keysId); };
+  }, [player, bassId, keysId]);
+  useEffect(() => {
+    if (!player || !audioId || !bassId || !keysId) return;
+    player.update(audioId, { muted: mix !== "full" });
+    player.update(bassId, { muted: mix !== "both" && mix !== "bass" });
+    player.update(keysId, { muted: mix !== "both" && mix !== "keys" });
+  }, [player, audioId, bassId, keysId, mix]);
+
   const togglePlay = useCallback(() => {
     if (!player) return;
     stopAt.current = null;
@@ -80,5 +100,5 @@ export function useStageSong(id: string, withNotes = false) {
     } catch (e) { setNotice((e as Error).message); }
   }, [audioId, id, reload]);
 
-  return { detail, chords, notes, error, notice, time, player, audioId, activeJob, togglePlay, seek, pauseAt, playPart, startJob };
+  return { detail, chords, notes, error, notice, time, player, audioId, activeJob, hasParts, mix, setMix, togglePlay, seek, pauseAt, playPart, startJob };
 }

@@ -82,7 +82,7 @@ def test_silence_and_empty_input_have_no_notes():
     assert N.transcribe(np.zeros(0, dtype=np.float32), np.zeros(0, dtype=np.float32)) == ([], [])
 
 
-def test_operation_uses_the_right_stems(monkeypatch):
+def test_operation_uses_the_right_stems(monkeypatch, tmp_path):
     from tests.test_service import client, HEADERS
     up = lambda y: np.repeat(np.interp(np.arange(len(y) * 2) / 2, np.arange(len(y)), y)[None], 2, axis=0)  # noqa: E731
     # Two seconds per chord with the bass on its root, so the chart found along the way can be checked too.
@@ -111,3 +111,24 @@ def test_operation_uses_the_right_stems(monkeypatch):
     assert isinstance(res["beats"], list)
     assert res["analysis"]["key"]["name"] == "C major"
     assert {"C", "F", "G"} <= {c["root"] for c in res["analysis"]["chords"]}
+
+    # The two parts come back as audio, each holding its own instrument and lined up with the original.
+    def fetch(body, category):
+        name = next(o["name"] for o in body["outputs"] if o["category"] == category)
+        path = tmp_path / name
+        path.write_bytes(client.get(f"/v1/results/{body['result_id']}/{name}", headers=HEADERS).content)
+        return processors.decode(path, sr=44100)
+
+    assert sorted(o["category"] for o in r.json()["outputs"]) == ["Bass", "Keys"]
+    for category, truth in (("Bass", bass), ("Keys", keys)):
+        got = fetch(r.json(), category)
+        n = min(got.shape[1], truth.shape[1])
+        assert abs(got.shape[1] - truth.shape[1]) < 4410
+        assert np.corrcoef(got[0, :n], truth[0, :n])[0, 1] > 0.98
+
+    monkeypatch.setattr(processors.notes, "transcribe", lambda *a: pytest.fail("partsOnly must not detect notes again"))
+    r = client.post("/v1/process/transcribe-notes", headers=HEADERS, files=[("files", ("a.wav", buf.getvalue(), "audio/wav"))],
+                    data={"params": json.dumps({"partsOnly": True})})
+    assert r.status_code == 200, r.text
+    assert r.json()["result"] == {}
+    assert sorted(o["category"] for o in r.json()["outputs"]) == ["Bass", "Keys"]

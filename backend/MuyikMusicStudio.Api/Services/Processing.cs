@@ -476,6 +476,15 @@ public class JobProcessor(AppDbContext db, IAudioStorage storage, IAiServiceClie
             }
             case JobType.TranscribeNotes:
             {
+                var bassId = created.FirstOrDefault(c => c.AudioCategory == AudioCategory.Bass)?.AudioFileId;
+                var keysId = created.FirstOrDefault(c => c.AudioCategory == AudioCategory.Keys)?.AudioFileId;
+                if (!r.TryGetProperty("keys", out _))
+                {
+                    // "partsOnly": the notes are already known, only the players' audio was asked for.
+                    await db.NoteTranscriptions.Where(n => n.AudioFileId == input.AudioFileId)
+                        .ExecuteUpdateAsync(s => s.SetProperty(n => n.BassAudioFileId, bassId).SetProperty(n => n.KeysAudioFileId, keysId), ct);
+                    break;
+                }
                 await db.NoteTranscriptions.Where(n => n.AudioFileId == input.AudioFileId).ExecuteDeleteAsync(ct);
                 if (r.TryGetProperty("analysis", out var analysis) && analysis.ValueKind == JsonValueKind.Object)
                     await PersistAnalysisAsync(job, input, analysis, ct);
@@ -485,6 +494,7 @@ public class JobProcessor(AppDbContext db, IAudioStorage storage, IAiServiceClie
                 db.NoteTranscriptions.Add(new NoteTranscription
                 {
                     ProjectId = job.ProjectId, AudioFileId = input.AudioFileId, NotesJson = JsonSerializer.Serialize(played),
+                    BassAudioFileId = bassId, KeysAudioFileId = keysId,
                     Engine = response.Engine.Length > 64 ? response.Engine[..64] : response.Engine,
                 });
                 break;

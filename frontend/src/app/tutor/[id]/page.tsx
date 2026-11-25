@@ -26,7 +26,7 @@ export default function TutorStagePage() {
 function Stage({ advanced }: { advanced: boolean }) {
   const { id } = useParams<{ id: string }>();
   const { detail, chords: data, error, notice, time, player, audioId, activeJob: jobOf, togglePlay, seek, pauseAt, playPart, startJob } = useStageSong(id);
-  const activeJob = jobOf("Analyze");
+  const activeJob = jobOf("Analyze") ?? jobOf("TranscribeNotes");
   const [mode, setMode] = useState<Mode>("play");
   const [tutorTime, setTutorTime] = useState(0);      // tutor position is a time, so it survives a re-analysis
   const [revealed, setRevealed] = useState<number | null>(null);  // how many notes are shown (null = all)
@@ -155,6 +155,7 @@ function Stage({ advanced }: { advanced: boolean }) {
               className={cx("px-4 py-1.5 text-sm font-semibold", mode === m ? "bg-accent text-accent-ink" : "text-muted hover:text-ink")}>{m === "play" ? "Play along" : "Tutor mode"}</button>
           ))}
         </div>
+        <Link href={`/tutor/${id}/played`} className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-xs hover:border-muted">Played chords</Link>
         <Link href={`/tutor/${id}/notes`} className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-xs hover:border-muted">Actual notes</Link>
         <Button size="sm" onClick={() => setShowList(!showList)} aria-pressed={showList}>All chords ({vocabulary.length})</Button>
         <Button size="sm" onClick={toggleFullscreen}>Full screen</Button>

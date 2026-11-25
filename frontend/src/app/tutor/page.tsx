@@ -44,12 +44,12 @@ function Inner() {
       const p = await api<{ projectId: string }>("/api/projects", { method: "POST", json: { title: (title || file.name).slice(0, 200) } });
       const up = await uploadAudio(p.projectId, file, file.name, setProgress);
       if (accurate) {
-        // The upload already queued a quick analysis; this second pass replaces it when it finishes.
+        // The upload already queued a quick analysis; this pass finds the played notes and replaces the quick key and chart.
         await api(`/api/projects/${p.projectId}/jobs`, {
-          method: "POST", json: { jobType: "Analyze", audioFileId: up.file.audioFileId, parameters: { advancedChords: me?.plan.advancedChords ?? false, isolateInstruments: true } },
+          method: "POST", json: { jobType: "TranscribeNotes", audioFileId: up.file.audioFileId, parameters: { advancedChords: me?.plan.advancedChords ?? false } },
         }).catch(() => { /* e.g. plan minutes used up: the quick chart is still available */ });
       }
-      router.push(`/tutor/${p.projectId}`);
+      router.push(accurate ? `/tutor/${p.projectId}/played` : `/tutor/${p.projectId}`);
     } catch (e) {
       setError((e as Error).message);
       setProgress(null);
@@ -63,7 +63,7 @@ function Inner() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Chord Tutor</h1>
-        <p className="text-sm text-muted">Upload an MP3, get its key and chords, then play along or teach it chord by chord on a big, video-ready piano.</p>
+        <p className="text-sm text-muted">Upload an MP3, see the chords the bass and keyboard players really play, then play along or teach it chord by chord on a big, video-ready piano.</p>
       </div>
 
       <Card title="Teach a new song">
@@ -79,7 +79,7 @@ function Inner() {
             <Field label="Song title"><input className={inputCls} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} /></Field>
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" className="mt-1" checked={accurate} onChange={(e) => setAccurate(e.target.checked)} />
-              <span><b>High accuracy</b> <span className="text-muted">— removes the singing and drums before detecting chords. A quick chart appears first; the accurate one replaces it after several minutes.</span></span>
+              <span><b>Detect the played notes</b> <span className="text-muted">— separates the instruments, writes down what the bass and keyboard players play, and names the chords from those notes. Takes several minutes; without it you only get a quick chart.</span></span>
             </label>
             <Button variant="primary" onClick={start} loading={progress !== null}>Upload & detect chords</Button>
           </div>
@@ -105,7 +105,8 @@ function Inner() {
                 <span className="ml-auto text-xs text-muted">{formatTime(p.durationSeconds)}</span>
               </div>
               <div className="mt-3 grid grid-cols-2 gap-2 text-center text-sm font-semibold">
-                <Link href={`/tutor/${p.projectId}`} className="rounded-lg border border-line bg-surface-2 px-2 py-1.5 hover:border-accent">Chords</Link>
+                <Link href={`/tutor/${p.projectId}/played`} className="col-span-2 rounded-lg border border-accent/50 bg-accent/15 px-2 py-1.5 text-accent hover:border-accent">Played chords</Link>
+                <Link href={`/tutor/${p.projectId}`} className="rounded-lg border border-line bg-surface-2 px-2 py-1.5 hover:border-accent">Audio chords</Link>
                 <Link href={`/tutor/${p.projectId}/notes`} className="rounded-lg border border-line bg-surface-2 px-2 py-1.5 hover:border-accent">Actual notes</Link>
               </div>
             </div>

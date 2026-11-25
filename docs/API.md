@@ -29,7 +29,8 @@ All endpoints except `auth/register|login|forgot-password|reset-password`, `acco
 | POST | `/{id}/jobs` | `{jobType, audioFileId, parameters}` — see job types below. |
 | POST | `/{id}/jobs/batch` | `{jobType, audioFileIds[], parameters}` (Studio). |
 | GET | `/{id}/chords?audioFileId=` | `{key, chords[], progression{uniqueChords, mainProgression, romanNumerals, …}}` |
-| GET | `/{id}/notes?audioFileId=` | `{engine, createdAt, notes{keys[], bass[], beats[]}}` with notes `{start, end, midi, velocity}`; 204 until a `TranscribeNotes` job completes. |
+| GET | `/{id}/notes?audioFileId=` | `{engine, createdAt, notes{keys[], bass[], beats[]}, bassAudioFileId?, keysAudioFileId?}` with notes `{start, end, midi, velocity}`; 204 until a `TranscribeNotes` job completes. |
+| GET | `/{id}/notes/export?audioFileId=` | Excel workbook (.xlsx): Time, Bass notes, Piano/Keyboard notes. One row per strike. |
 | GET/POST | `/{id}/loops` | `{name, startSeconds, endSeconds, tempoPercent}` |
 | DELETE | `/{id}/loops/{loopId}` | |
 | GET/POST | `/{id}/practice-sessions` | `{durationSeconds, tempoPercent, transposeSemitones, notes}` |
@@ -42,7 +43,7 @@ All endpoints except `auth/register|login|forgot-password|reset-password`, `acco
 | jobType | parameters | Plan |
 |---|---|---|
 | `Analyze` | `advancedChords: bool`, `isolateInstruments: bool` (high accuracy: removes vocals + drums first, takes minutes on CPU) | all (quick pass is automatic on upload) |
-| `TranscribeNotes` | `advancedChords: bool`. Keyboard and bass notes; also refreshes key and chords. Minutes on CPU | all |
+| `TranscribeNotes` | `advancedChords: bool`. Keyboard and bass notes plus the two players' audio; also refreshes key and chords. `partsOnly: bool` only (re)creates the audio. Minutes on CPU | all |
 | `Separate` | `stems: 2\|4\|6`, `format` | stems ≤ plan level |
 | `Transcribe` | `language: "auto"\|"en"\|…` | PRO+ |
 | `Transform` | `semitones: -12..12`, `tempoPercent: 25..300`, `format` | all |

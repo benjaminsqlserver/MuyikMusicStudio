@@ -154,7 +154,27 @@ public class ProjectsController(AppDbContext db, PlanService plans, JobService j
         var fid = audioFileId ?? p.OriginalAudioFileId;
         var n = await db.NoteTranscriptions.Where(x => x.ProjectId == id && x.AudioFileId == fid).OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync();
         if (n == null) return NoContent();
-        return Ok(new { n.NoteTranscriptionId, n.AudioFileId, n.Engine, n.CreatedAt, notes = JsonSerializer.Deserialize<JsonElement>(n.NotesJson) });
+        // The user may have deleted a part's audio since; only offer what can still be played.
+        var playable = await db.AudioFiles.Where(a => (a.AudioFileId == n.BassAudioFileId || a.AudioFileId == n.KeysAudioFileId) && a.ProcessingStatus == ProcessingStatus.Completed)
+            .Select(a => a.AudioFileId).ToListAsync();
+        Guid? Playable(Guid? x) => x is Guid g && playable.Contains(g) ? g : null;
+        return Ok(new
+        {
+            n.NoteTranscriptionId, n.AudioFileId, n.Engine, n.CreatedAt, notes = JsonSerializer.Deserialize<JsonElement>(n.NotesJson),
+            bassAudioFileId = Playable(n.BassAudioFileId), keysAudioFileId = Playable(n.KeysAudioFileId),
+        });
+    }
+
+    /// <summary>The detected notes as an Excel workbook: Time | Bass notes | Piano/Keyboard notes.</summary>
+    [HttpGet("{id:guid}/notes/export")]
+    public async Task<IActionResult> ExportNotes(Guid id, Guid? audioFileId)
+    {
+        var p = await OwnedAsync(id);
+        var fid = audioFileId ?? p.OriginalAudioFileId;
+        var n = await db.NoteTranscriptions.Where(x => x.ProjectId == id && x.AudioFileId == fid).OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync();
+        if (n == null) return NotFound(new { error = "The notes of this song have not been detected yet." });
+        var key = await db.MusicalKeys.Where(k => k.ProjectId == id && k.AudioFileId == fid).OrderByDescending(k => k.DetectedAt).FirstOrDefaultAsync();
+        return File(NotesExporter.Xlsx(n.NotesJson, NotesExporter.UsesFlats(key)), NotesExporter.Mime, $"{SafeName(p.Title)} - notes.xlsx");
     }
 
     // ------------------------------------------------------------- practice

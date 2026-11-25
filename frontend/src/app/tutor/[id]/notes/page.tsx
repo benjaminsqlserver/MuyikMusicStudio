@@ -2,13 +2,14 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import NotesPiano, { PLAYER_COLORS } from "@/components/tutor/NotesPiano";
+import NotesPiano from "@/components/tutor/NotesPiano";
+import { PlayerNotes, Segmented } from "@/components/tutor/StageParts";
 import { useStageSong } from "@/components/tutor/useStageSong";
 import { Button, cx, ErrorText, Spinner } from "@/components/ui";
 import { formatTime } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { playChord, playNote } from "@/lib/music";
-import { buildSteps, degreeIn, fullName, Granularity, keyboardRange, noteStepAt, Player, PlayerFilter, SoundingNote, soundingAt, tagged } from "@/lib/notes";
+import { buildSteps, fullName, Granularity, keyboardRange, noteStepAt, PlayerFilter, SoundingNote, soundingAt, tagged } from "@/lib/notes";
 import { chordInfo, chordVocabulary, pretty, stepIndexAt, toSteps } from "@/lib/tutor";
 
 type Mode = "play" | "tutor";
@@ -151,7 +152,8 @@ function Stage({ advanced }: { advanced: boolean }) {
         {chords.key && <span className="rounded-lg bg-accent/15 px-3 py-1 text-lg font-bold text-accent">Key: {pretty(chords.key.tonic)} {chords.key.mode}</span>}
         {detail.project.bpm && <span className="text-sm text-muted">{Math.round(detail.project.bpm)} BPM{detail.project.timeSignature && ` · ${detail.project.timeSignature}`}</span>}
         <Segmented label="Mode" value={mode} onChange={switchMode} options={[["play", "Play along"], ["tutor", "Tutor mode"]]} />
-        <Link href={`/tutor/${id}`} className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-xs hover:border-muted">Chords view</Link>
+        <Link href={`/tutor/${id}/played`} className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-xs hover:border-muted">Played chords</Link>
+        <Link href={`/tutor/${id}`} className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-xs hover:border-muted">Audio chords</Link>
         <Button size="sm" onClick={() => setShowList(!showList)} aria-pressed={showList}>All chords ({vocabulary.length})</Button>
         <Button size="sm" onClick={toggleFullscreen}>Full screen</Button>
       </header>
@@ -228,30 +230,6 @@ function Stage({ advanced }: { advanced: boolean }) {
         <Segmented label="Player" value={filter} onChange={(f) => { setFilter(f); setRevealed(null); }} options={[["both", "Both"], ["keys", "Keyboard"], ["bass", "Bass"]]} />
         <label className="flex items-center gap-1 text-sm text-muted"><input type="checkbox" checked={showHeld} onChange={(e) => { setShowHeld(e.target.checked); setRevealed(null); }} /> Ringing notes</label>
       </footer>
-    </div>
-  );
-}
-
-function PlayerNotes({ player, title, notes, chord, flats, off }: { player: Player; title: string; notes: SoundingNote[]; chord?: string; flats: boolean; off: boolean }) {
-  const mine = notes.filter((n) => n.player === player);
-  return (
-    <div className={cx("min-w-0 text-center", off && "opacity-25")} data-testid={`notes-${player}`}>
-      <p className="font-semibold uppercase tracking-wide" style={{ color: PLAYER_COLORS[player], fontSize: "clamp(11px, 5cqh, 18px)" }}>{title}</p>
-      <div className="mt-1 flex flex-wrap justify-center gap-x-[1.2cqw] gap-y-1 font-bold leading-tight" style={{ fontSize: `min(${mine.length > 6 ? 11 : 15}cqh, 3.4cqw)` }}>
-        {mine.length ? mine.map((n) => (
-          <span key={n.midi} className={n.struck ? "" : "text-muted"}>{pretty(fullName(n.midi, flats))}<sub className="ml-0.5 text-[0.5em] text-muted">{degreeIn(n.midi, chord)}</sub></span>
-        )) : <span className="text-muted">—</span>}
-      </div>
-    </div>
-  );
-}
-
-function Segmented<T extends string>({ label, value, onChange, options }: { label: string; value: T; onChange: (v: T) => void; options: [T, string][] }) {
-  return (
-    <div className="flex overflow-hidden rounded-lg border border-line" role="group" aria-label={label}>
-      {options.map(([v, text]) => (
-        <button key={v} onClick={() => onChange(v)} aria-pressed={value === v} className={cx("px-3 py-1.5 text-sm font-semibold", value === v ? "bg-accent text-accent-ink" : "text-muted hover:text-ink")}>{text}</button>
-      ))}
     </div>
   );
 }

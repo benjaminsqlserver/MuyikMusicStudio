@@ -283,6 +283,9 @@ public class NoteTranscription
     public Guid AudioFileId { get; set; }
     /// <summary>JSON object: {keys:[{start,end,midi,velocity}], bass:[...], beats:[seconds]}</summary>
     public string NotesJson { get; set; } = "{}";
+    /// <summary>The two players' isolated audio. Not AudioStems: they are not a full set that could replace the mix.</summary>
+    public Guid? BassAudioFileId { get; set; }
+    public Guid? KeysAudioFileId { get; set; }
     public string Engine { get; set; } = "";
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

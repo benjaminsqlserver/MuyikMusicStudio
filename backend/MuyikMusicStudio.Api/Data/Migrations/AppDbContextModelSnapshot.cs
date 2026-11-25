@@ -591,6 +591,9 @@ namespace MuyikMusicStudio.Api.Data.Migrations
                     b.Property<Guid>("AudioFileId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("BassAudioFileId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -598,6 +601,9 @@ namespace MuyikMusicStudio.Api.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid?>("KeysAudioFileId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("NotesJson")
                         .IsRequired()

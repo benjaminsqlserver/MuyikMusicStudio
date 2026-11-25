@@ -130,6 +130,9 @@ public class FakeAiClient : IAiServiceClient
                 result = """{"language":"en","text":"Amazing grace\nhow sweet the sound","segments":[{"start":0,"end":1,"text":"Amazing grace","words":[{"start":0,"end":0.5,"word":"Amazing"},{"start":0.5,"end":1,"word":"grace"}]}]}""";
                 break;
             case "transcribe-notes":
+                outputs.Add(new AiOutput { Name = "bass.mp3", Category = "Bass", StemType = "bass", Extension = "mp3", MimeType = "audio/mpeg" });
+                outputs.Add(new AiOutput { Name = "keyboard.mp3", Category = "Keys", StemType = "keyboard", Extension = "mp3", MimeType = "audio/mpeg" });
+                if (parametersJson.Contains("partsOnly")) break;
                 result = """{"keys":[{"start":0,"end":1,"midi":60,"velocity":0.7},{"start":0,"end":1,"midi":64,"velocity":0.6}],"bass":[{"start":0,"end":1,"midi":36,"velocity":0.8}],"beats":[0,0.5,1,1.5],"analysis":{"bpm":98.0,"time_signature":"4/4","key":{"name":"G major","tonic":"G","mode":"major","confidence":0.95,"alternatives":[]},"chords":[{"start":0,"end":2,"name":"G","root":"G","quality":"","bass":null,"confidence":0.95}]}}""";
                 break;
             case "master":

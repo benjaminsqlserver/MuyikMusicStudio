@@ -92,7 +92,7 @@ export interface ChordsResponse {
 }
 export interface PlayedNote { start: number; end: number; midi: number; velocity: number }
 export interface SongNotes { keys: PlayedNote[]; bass: PlayedNote[]; beats: number[] }
-export interface NotesResponse { noteTranscriptionId: string; audioFileId: string; engine: string; createdAt: string; notes: SongNotes }
+export interface NotesResponse { noteTranscriptionId: string; audioFileId: string; engine: string; createdAt: string; notes: SongNotes; bassAudioFileId?: string; keysAudioFileId?: string }
 export interface LyricWord { start: number; end: number; word: string }
 export interface LyricSegment { start: number; end: number; text: string; words?: LyricWord[] }
 export interface Lyrics { lyricsTranscriptionId: string; text: string; segmentsJson: string; language: string; engine: string; isEdited: boolean; updatedAt: string }

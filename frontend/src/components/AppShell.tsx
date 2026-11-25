@@ -7,6 +7,7 @@ import { Badge, cx, Logo, Spinner } from "./ui";
 
 const NAV = [
   { href: "/dashboard", label: "Projects", icon: "M4 6h16M4 12h16M4 18h10" },
+  { href: "/tutor", label: "Chord Tutor", icon: "M3 6l9-3 9 3-9 3zM7 8v5c0 2 10 2 10 0V8M21 6v7" },
   { href: "/piano", label: "Virtual Piano", icon: "M4 5h16v14H4zM9 5v9M15 5v9M12 14v5" },
   { href: "/chords", label: "Chord Dictionary", icon: "M6 4v16M10 4v16M14 4v16M18 4v16M4 9h16" },
   { href: "/account", label: "Account", icon: "M12 12a4 4 0 100-8 4 4 0 000 8zM4 20a8 8 0 0116 0" },

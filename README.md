@@ -16,7 +16,9 @@ AI-powered music separation, analysis and practice platform for musicians, singe
 - **Multitrack studio** — synchronised playback of any number of tracks with per-track mute / solo / volume / pan, waveform lanes, timeline ruler, zoom, chord lane, lyric lane, Simple Practice Mode and Advanced Production Mode, multitrack mixdown export.
 - **Streaming** — HTTP range requests served from SQL Server (`SUBSTRING` + `SequentialAccess`) so seeking works without downloading whole files.
 - **Practice studio** — pitch-preserving tempo (50–150 %), transposition to any of the 12 keys (instant chord transposition + high-quality Rubber Band render), A/B loops, saved sections, metronome with any time signature, count-in, visual beats, practice log.
-- **Music intelligence** — BPM, time signature, key (with alternatives & confidence), chord recognition (triads, 6ths, 7ths, 9/11/13, sus, altered 7♭9/7♯9/7♯5/7♭5, slash chords/inversions) with confidence scores, Viterbi smoothing, progression & Roman-numeral analysis, piano + guitar diagrams with alternative voicings, chord dictionary.
+- **Music intelligence** — BPM, time signature, key (with alternatives & confidence), chord recognition (triads, sus, 6ths, 7ths, 9ths, diminished/half-diminished, slash chords/inversions) with confidence scores, Viterbi smoothing, optional high-accuracy mode that removes vocals and drums first, progression & Roman-numeral analysis, piano + guitar diagrams with alternative voicings, chord dictionary.
+- **Chord Tutor** (`/tutor`) — upload an MP3 and get its key and chords on a full-window, video-ready three-octave piano with the current chord name in large type. *Play along* follows the song; *Tutor mode* steps through the chords one at a time (buttons, ←/→, Home/End) with note-by-note reveal, "hear in song" and a plain-language explanation. Space = play/sound chord, T = switch mode, F = full screen.
+- **Actual notes** (`/tutor/{id}/notes`) — the notes the keyboard player (teal) and bass player (pink) really play, together on one keyboard. Solid = struck now, pale = still ringing. Same Play along / Tutor modes as the Chord Tutor, stepping by every strike or every beat, for both players or one of them.
 - **Lyrics** — Whisper transcription with word timestamps, multi-language, synchronised display with word highlighting, manual editing, TXT/DOCX/PDF export.
 - **Mastering** — 7 genre presets (Gospel Worship, Contemporary Gospel, African Gospel & Highlife, Jazz, Pop, Acoustic, Classical), loudness targeting (two-pass, measured), EQ, compression, stereo width, noise reduction, true-peak limiting, WAV/FLAC/MP3 at plan-limited quality, A/B comparison.
 - **Voice Studio** — record over the track (count-in), import vocals, pitch analysis (pYIN), clean-up (de-noise, de-ess, compression, optional reverb), timing alignment to a reference, diatonic harmony generation from the user's own consented voice.
@@ -56,8 +58,8 @@ First model use downloads Demucs (~80 MB) and Whisper weights into the user cach
 ## Tests
 
 ```powershell
-cd backend; dotnet test                      # 36 unit + integration tests against a real SQL Server test DB
-cd ai-service; .\.venv\Scripts\python -m pytest -q   # 9 tests: analysis accuracy, DSP ops, auth, safety
+cd backend; dotnet test                      # 37 unit + integration tests against a real SQL Server test DB
+cd ai-service; .\.venv\Scripts\python -m pytest -q   # 21 tests: analysis + note accuracy, DSP ops, auth, safety
 cd frontend; npm run build                   # type-check + lint + production build
 ```
 

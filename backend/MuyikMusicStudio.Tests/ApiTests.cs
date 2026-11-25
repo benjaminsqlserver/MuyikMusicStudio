@@ -161,6 +161,48 @@ public class ApiTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task Note_transcription_is_stored_replaced_private_and_deleted_with_the_project()
+    {
+        var c = await api.UserClientAsync();
+        var projectId = await CreateProjectAsync(c);
+        var id = await UploadAsync(c, projectId, ApiFixture.Wav(2));
+        Assert.Equal(HttpStatusCode.NoContent, (await c.GetAsync($"/api/projects/{projectId}/notes")).StatusCode);
+
+        // Let the automatic quick analysis finish first so that it cannot overwrite the accurate one.
+        var quick = (await Json(await c.GetAsync($"/api/projects/{projectId}"))).GetProperty("jobs").EnumerateArray().First().GetProperty("jobId").GetGuid();
+        await WaitForJobAsync(c, quick);
+        Guid first = Guid.Empty;
+        for (var run = 0; run < 2; run++)
+        {
+            var job = await Json(await c.PostAsJsonAsync($"/api/projects/{projectId}/jobs", new { jobType = "TranscribeNotes", audioFileId = id }));
+            var done = await WaitForJobAsync(c, job.GetProperty("jobId").GetGuid());
+            Assert.Equal("Completed", done.GetProperty("status").GetString());
+            Assert.DoesNotContain("midi", done.GetProperty("resultJson").GetString());
+
+            var n = await Json(await c.GetAsync($"/api/projects/{projectId}/notes"));
+            Assert.Equal(2, n.GetProperty("notes").GetProperty("keys").GetArrayLength());
+            Assert.Equal(36, n.GetProperty("notes").GetProperty("bass")[0].GetProperty("midi").GetInt32());
+            var nid = n.GetProperty("noteTranscriptionId").GetGuid();
+            Assert.NotEqual(first, nid);
+            first = nid;
+            Assert.False(n.GetProperty("notes").TryGetProperty("analysis", out _));
+        }
+
+        // The accurate key and chords found along the way replace the quick ones.
+        var chords = await Json(await c.GetAsync($"/api/projects/{projectId}/chords"));
+        Assert.Equal("G major", chords.GetProperty("key").GetProperty("keyName").GetString());
+        Assert.Equal("G", Assert.Single(chords.GetProperty("chords").EnumerateArray()).GetProperty("chordName").GetString());
+        var detail = await Json(await c.GetAsync($"/api/projects/{projectId}"));
+        Assert.Equal(98, detail.GetProperty("project").GetProperty("bpm").GetDouble());
+        Assert.Equal(2, detail.GetProperty("project").GetProperty("durationSeconds").GetDouble());
+
+        var other = await api.UserClientAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/api/projects/{projectId}/notes")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/projects/{projectId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/projects/{projectId}/notes")).StatusCode);
+    }
+
+    [Fact]
     public async Task Stem_separation_stores_every_stem_as_its_own_audio_file_and_never_overwrites_original()
     {
         var c = await api.UserClientAsync();

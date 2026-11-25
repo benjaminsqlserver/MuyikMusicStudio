@@ -25,7 +25,8 @@ public enum JobType
     VocalCleanup,   // vocal cleanup
     VocalAlign,     // vocal timing alignment
     Harmony,        // harmony generation
-    Mixdown         // multitrack export
+    Mixdown,        // multitrack export
+    TranscribeNotes // note-by-note transcription of the keyboard and bass parts
 }
 
 public enum JobStatus { Queued, Running, Completed, Failed, Cancelled }
@@ -272,6 +273,18 @@ public class LyricsTranscription
     public bool IsEdited { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>The notes the keyboard and bass players perform. One row per analysed audio file.</summary>
+public class NoteTranscription
+{
+    public Guid NoteTranscriptionId { get; set; } = Guid.NewGuid();
+    public Guid ProjectId { get; set; }
+    public Guid AudioFileId { get; set; }
+    /// <summary>JSON object: {keys:[{start,end,midi,velocity}], bass:[...], beats:[seconds]}</summary>
+    public string NotesJson { get; set; } = "{}";
+    public string Engine { get; set; } = "";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
 public class PracticeSession

@@ -118,6 +118,74 @@ def test_invalid_audio_is_rejected():
     assert r.status_code == 422
 
 
+NOTE = {n: i for i, n in enumerate(NOTES_SHARP)} | {"Bb": 10, "Eb": 3, "Ab": 8}
+TONES = {"": (0, 4, 7), "m": (0, 3, 7)}
+
+
+def synth_song(progression, spb=0.75, beats=4):
+    """Chord stabs + bass + drums + a lead line that keeps playing non-chord notes of Bb major."""
+    rng = np.random.default_rng(7)
+    out = []
+    for root, quality, bass in progression:
+        r = NOTE[root]
+        bar = np.zeros(int(beats * spb * SR))
+        half = tone([60 + (r + iv) % 12 for iv in TONES[quality]], 2 * spb) * 1.6 + tone([36 + NOTE[bass]], 2 * spb)
+        bar[:2 * len(half)] += np.tile(half, 2)[:len(bar)]
+        for k in range(beats * 2):
+            lead = tone([67 + int(rng.choice([0, 2, 3, 5, 7, 8, 10]))], spb / 2) * 0.5
+            i = int(k * spb / 2 * SR)
+            bar[i:i + len(lead)] += lead[:len(bar) - i]
+        for k in range(beats):
+            hit = rng.normal(size=1500) * np.exp(-np.arange(1500) / 200) * (0.6 if k == 0 else 0.35)
+            i = int(k * spb * SR)
+            bar[i:i + len(hit)] += hit
+        out.append(bar)
+    y = np.concatenate(out)
+    buf = io.BytesIO()
+    sf.write(buf, (y / np.abs(y).max() * 0.8).astype(np.float32), SR, format="WAV")
+    return buf.getvalue()
+
+
+def test_chords_are_stable_and_follow_the_song():
+    """A tutor steps chord by chord, so passing melody notes must not create extra chords."""
+    prog = [("Bb", "", "Bb"), ("Eb", "", "Eb"), ("C", "m", "C"), ("F", "", "F"),
+            ("Bb", "", "D"), ("G", "m", "G"), ("Eb", "", "Eb"), ("F", "", "F")] * 2
+    res = post("analyze", [synth_song(prog)], {"advancedChords": False}).json()["result"]
+    assert res["key"]["name"] == "Bb major"
+    chords = [c for c in res["chords"] if c["name"] != "N"]
+    assert len(prog) - 3 <= len(chords) <= len(prog) + 6, [c["name"] for c in chords]
+    hits = 0
+    for i, (root, quality, _) in enumerate(prog):
+        c = next(c for c in res["chords"] if c["start"] <= i * 3 + 1.5 < c["end"])
+        is_minor = c["quality"].startswith("m") and not c["quality"].startswith("maj")
+        hits += c["root"] == root and is_minor == (quality == "m")
+    assert hits >= len(prog) - 2, [(c["name"], c["start"]) for c in chords]
+    # contiguous and ordered, so stepping never skips or overlaps
+    assert all(a["end"] == pytest.approx(b["start"], abs=0.002) for a, b in zip(res["chords"], res["chords"][1:]))
+
+
+def test_inversion_is_labelled_as_slash_chord():
+    prog = [("Bb", "", "Bb"), ("Eb", "", "Eb"), ("Bb", "", "D"), ("F", "", "F")] * 3
+    chords = post("analyze", [synth_song(prog)], {"advancedChords": False}).json()["result"]["chords"]
+    assert any(c["name"] == "Bb/D" for c in chords), [c["name"] for c in chords]
+
+
+def test_silence_has_no_chords():
+    buf = io.BytesIO()
+    sf.write(buf, np.zeros(SR * 5, dtype=np.float32), SR, format="WAV")
+    r = post("analyze", [buf.getvalue()])
+    assert r.status_code == 200, r.text
+    assert {c["name"] for c in r.json()["result"]["chords"]} == {"N"}
+
+
+@pytest.mark.parametrize("seconds", [0.3, 1.5])
+def test_very_short_audio_does_not_crash(seconds):
+    buf = io.BytesIO()
+    sf.write(buf, tone([60, 64, 67], seconds), SR, format="WAV")
+    r = post("analyze", [buf.getvalue()])
+    assert r.status_code == 200, r.text
+
+
 def test_unknown_operation():
     assert post("nope", [b"x"]).status_code == 404
 

@@ -90,6 +90,9 @@ export interface ChordsResponse {
   key?: MusicalKey; chords: Chord[];
   progression: { uniqueChords: string[]; mainProgression?: string; mainProgressionCount: number; romanNumerals?: Record<string, string | null>; extendedHarmonyCount: number };
 }
+export interface PlayedNote { start: number; end: number; midi: number; velocity: number }
+export interface SongNotes { keys: PlayedNote[]; bass: PlayedNote[]; beats: number[] }
+export interface NotesResponse { noteTranscriptionId: string; audioFileId: string; engine: string; createdAt: string; notes: SongNotes }
 export interface LyricWord { start: number; end: number; word: string }
 export interface LyricSegment { start: number; end: number; text: string; words?: LyricWord[] }
 export interface Lyrics { lyricsTranscriptionId: string; text: string; segmentsJson: string; language: string; engine: string; isEdited: boolean; updatedAt: string }

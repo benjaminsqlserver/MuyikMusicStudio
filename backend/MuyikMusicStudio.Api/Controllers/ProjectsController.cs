@@ -86,6 +86,7 @@ public class ProjectsController(AppDbContext db, PlanService plans, JobService j
         await db.DetectedChords.Where(s => s.ProjectId == id).ExecuteDeleteAsync();
         await db.MusicalKeys.Where(s => s.ProjectId == id).ExecuteDeleteAsync();
         await db.LyricsTranscriptions.Where(s => s.ProjectId == id).ExecuteDeleteAsync();
+        await db.NoteTranscriptions.Where(s => s.ProjectId == id).ExecuteDeleteAsync();
         await db.MasteringProjects.Where(s => s.ProjectId == id).ExecuteDeleteAsync();
         await db.AudioProcessingJobs.Where(s => s.ProjectId == id).ExecuteDeleteAsync();
         await db.SavedLoops.Where(s => s.ProjectId == id).ExecuteDeleteAsync();
@@ -143,6 +144,17 @@ public class ProjectsController(AppDbContext db, PlanService plans, JobService j
         var chords = await db.DetectedChords.Where(c => c.ProjectId == id && c.AudioFileId == fid).OrderBy(c => c.OrderIndex).ToListAsync();
         var key = await db.MusicalKeys.Where(k => k.ProjectId == id && k.AudioFileId == fid).OrderByDescending(k => k.DetectedAt).FirstOrDefaultAsync();
         return Ok(new { key, chords, progression = ChordTheory.SummarizeProgression(chords, key) });
+    }
+
+    /// <summary>Keyboard and bass notes; 204 until a TranscribeNotes job has completed.</summary>
+    [HttpGet("{id:guid}/notes")]
+    public async Task<IActionResult> Notes(Guid id, Guid? audioFileId)
+    {
+        var p = await OwnedAsync(id);
+        var fid = audioFileId ?? p.OriginalAudioFileId;
+        var n = await db.NoteTranscriptions.Where(x => x.ProjectId == id && x.AudioFileId == fid).OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync();
+        if (n == null) return NoContent();
+        return Ok(new { n.NoteTranscriptionId, n.AudioFileId, n.Engine, n.CreatedAt, notes = JsonSerializer.Deserialize<JsonElement>(n.NotesJson) });
     }
 
     // ------------------------------------------------------------- practice

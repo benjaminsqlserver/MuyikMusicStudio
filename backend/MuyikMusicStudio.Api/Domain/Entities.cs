@@ -26,7 +26,8 @@ public enum JobType
     VocalAlign,     // vocal timing alignment
     Harmony,        // harmony generation
     Mixdown,        // multitrack export
-    TranscribeNotes // note-by-note transcription of the keyboard and bass parts
+    TranscribeNotes, // note-by-note transcription of the keyboard and bass parts
+    TransposeSong   // the song (and the isolated players' audio) moved to another key, saved as a version of the same song
 }
 
 public enum JobStatus { Queued, Running, Completed, Failed, Cancelled }
@@ -287,6 +288,25 @@ public class NoteTranscription
     public Guid? BassAudioFileId { get; set; }
     public Guid? KeysAudioFileId { get; set; }
     public string Engine { get; set; } = "";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>The same song in another key. Its audio (and the bass/keyboard parts) are pitch-shifted copies of the original;
+/// its key, chords and played notes are stored against <see cref="AudioFileId"/> exactly like the original's, so every
+/// Chord Tutor page works on it unchanged.</summary>
+public class SongVersion
+{
+    public Guid SongVersionId { get; set; } = Guid.NewGuid();
+    public Guid ProjectId { get; set; }
+    /// <summary>The upload this version was made from: always the project's original, so shifts never compound.</summary>
+    public Guid SourceAudioFileId { get; set; }
+    /// <summary>The transposed full recording.</summary>
+    public Guid AudioFileId { get; set; }
+    /// <summary>Semitones from the original, -11..11, never 0.</summary>
+    public int Semitones { get; set; }
+    /// <summary>e.g. "D major"; empty when the original's key is unknown.</summary>
+    public string KeyName { get; set; } = "";
+    public Guid? JobId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 

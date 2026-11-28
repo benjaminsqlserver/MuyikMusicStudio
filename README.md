@@ -20,6 +20,7 @@ AI-powered music separation, analysis and practice platform for musicians, singe
 - **Chord Tutor** (`/tutor`) — upload an MP3 and get its key and chords on a full-window, video-ready three-octave piano with the current chord name in large type. *Play along* follows the song; *Tutor mode* steps through the chords one at a time (buttons, ←/→, Home/End) with note-by-note reveal, "hear in song" and a plain-language explanation. Space = play/sound chord, T = switch mode, F = full screen.
 - **Actual notes** (`/tutor/{id}/notes`) — the notes the keyboard player (teal) and bass player (pink) really play, together on one keyboard. Solid = struck now, pale = still ringing. Same Play along / Tutor modes as the Chord Tutor, stepping by every strike or every beat, for both players or one of them.
 - **Played chords** (`/tutor/{id}/played`) — the Chord Tutor based on the notes the bass and keyboard players really play. The lowest note played is the root; inversions also show their slash name (Em♯5, also called C/E). Step by chord, beat or strike; hear the full song or only the bass and / or keyboard (M toggles); download the notes as Excel (Time, Bass notes, Piano/Keyboard notes).
+- **Song in another key** (*Change key* on every Chord Tutor page) — transpose the song to any of the 11 other keys (at most 6 semitones up or 5 down) and save it as a version of the same song. The recording and the separated bass and keyboard are pitch-shifted at the same tempo (Rubber Band, formants preserved); the key, the audio chord chart and the played notes and chords are moved by the same interval, so Played chords, Audio chords, Actual notes, "hear only the bass / keyboard" and the Excel download all work in the new key straight away. Switch versions from the header (the URL keeps `?v=`), find them under *Other keys* on the Chord Tutor page, delete a version without touching the original.
 - **Lyrics** — Whisper transcription with word timestamps, multi-language, synchronised display with word highlighting, manual editing, TXT/DOCX/PDF export.
 - **Mastering** — 7 genre presets (Gospel Worship, Contemporary Gospel, African Gospel & Highlife, Jazz, Pop, Acoustic, Classical), loudness targeting (two-pass, measured), EQ, compression, stereo width, noise reduction, true-peak limiting, WAV/FLAC/MP3 at plan-limited quality, A/B comparison.
 - **Voice Studio** — record over the track (count-in), import vocals, pitch analysis (pYIN), clean-up (de-noise, de-ess, compression, optional reverb), timing alignment to a reference, diatonic harmony generation from the user's own consented voice.
@@ -60,8 +61,8 @@ First model use downloads Demucs (~80 MB) and Whisper weights into the user cach
 ## Tests
 
 ```powershell
-cd backend; dotnet test                      # 38 unit + integration tests against a real SQL Server test DB
-cd ai-service; .\.venv\Scripts\python -m pytest -q   # 21 tests: analysis + note accuracy, DSP ops, auth, safety
+cd backend; dotnet test                      # 50 unit + integration tests against a real SQL Server test DB
+cd ai-service; .\.venv\Scripts\python -m pytest -q   # 23 tests: analysis + note accuracy, DSP ops, auth, safety
 cd frontend; npm test; npm run build                   # type-check + lint + production build
 ```
 

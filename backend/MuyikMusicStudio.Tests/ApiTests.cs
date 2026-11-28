@@ -228,6 +228,78 @@ public class ApiTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task Song_can_be_saved_in_another_key_with_its_audio_parts_and_played_chords()
+    {
+        var c = await api.UserClientAsync();
+        var projectId = await CreateProjectAsync(c, "Way Maker");
+        var id = await UploadAsync(c, projectId, ApiFixture.Wav(2));
+        var quick = (await Json(await c.GetAsync($"/api/projects/{projectId}"))).GetProperty("jobs").EnumerateArray().First().GetProperty("jobId").GetGuid();
+        await WaitForJobAsync(c, quick);
+        var notesJob = await Json(await c.PostAsJsonAsync($"/api/projects/{projectId}/jobs", new { jobType = "TranscribeNotes", audioFileId = id }));
+        await WaitForJobAsync(c, notesJob.GetProperty("jobId").GetGuid());   // G major, chord G, keys C4 E4, bass C2
+        var originalNotes = await Json(await c.GetAsync($"/api/projects/{projectId}/notes"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/api/projects/{projectId}/song-versions", new { semitones = 0 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/api/projects/{projectId}/song-versions", new { semitones = 12 })).StatusCode);
+        var job = await Json(await c.PostAsJsonAsync($"/api/projects/{projectId}/song-versions", new { semitones = 2 }));
+        Assert.Equal("TransposeSong", job.GetProperty("jobType").GetString());
+        Assert.Equal("Completed", (await WaitForJobAsync(c, job.GetProperty("jobId").GetGuid())).GetProperty("status").GetString());
+
+        // The original and both isolated players were sent to the AI service, moved by the same interval.
+        var call = api.Ai.Calls.Last(x => x.Operation == "transpose-song" && x.Params.Contains(originalNotes.GetProperty("bassAudioFileId").GetString()!));
+        Assert.Equal(3, call.InputSizes.Length);
+        Assert.Contains("\"targetKey\":\"A major\"", call.Params);
+
+        var list = await Json(await c.GetAsync($"/api/projects/{projectId}/song-versions"));
+        Assert.Equal("G major", list.GetProperty("original").GetProperty("keyName").GetString());
+        var v = Assert.Single(list.GetProperty("versions").EnumerateArray());
+        Assert.Equal(("A major", 2, true), (v.GetProperty("keyName").GetString(), v.GetProperty("semitones").GetInt32(), v.GetProperty("hasNotes").GetBoolean()));
+        var vid = v.GetProperty("audioFileId").GetGuid();
+        Assert.Empty(list.GetProperty("jobs").EnumerateArray());
+        var summary = (await Json(await c.GetAsync("/api/projects"))).EnumerateArray().First(p => p.GetProperty("projectId").GetGuid() == projectId);
+        Assert.Equal("A major", Assert.Single(summary.GetProperty("versions").EnumerateArray()).GetProperty("keyName").GetString());
+
+        // Its key, chord chart and played notes are the original's in the new key; the original keeps its own.
+        var chords = await Json(await c.GetAsync($"/api/projects/{projectId}/chords?audioFileId={vid}"));
+        Assert.Equal("A major", chords.GetProperty("key").GetProperty("keyName").GetString());
+        Assert.Equal("A", Assert.Single(chords.GetProperty("chords").EnumerateArray()).GetProperty("chordName").GetString());
+        Assert.Equal("G", Assert.Single((await Json(await c.GetAsync($"/api/projects/{projectId}/chords"))).GetProperty("chords").EnumerateArray()).GetProperty("chordName").GetString());
+        var notes = await Json(await c.GetAsync($"/api/projects/{projectId}/notes?audioFileId={vid}"));
+        Assert.Equal([62, 66], notes.GetProperty("notes").GetProperty("keys").EnumerateArray().Select(n => n.GetProperty("midi").GetInt32()).ToArray());
+        Assert.Equal(38, notes.GetProperty("notes").GetProperty("bass")[0].GetProperty("midi").GetInt32());
+        var bass = notes.GetProperty("bassAudioFileId").GetGuid();
+        var keys = notes.GetProperty("keysAudioFileId").GetGuid();
+        Assert.NotEqual(originalNotes.GetProperty("bassAudioFileId").GetGuid(), bass);
+        foreach (var audio in new[] { vid, bass, keys })
+            Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/audio/{audio}/stream")).StatusCode);
+        var file = (await Json(await c.GetAsync($"/api/projects/{projectId}"))).GetProperty("files").EnumerateArray().First(f => f.GetProperty("audioFileId").GetGuid() == vid);
+        Assert.Equal("song - in A major (+2).mp3", file.GetProperty("fileName").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/projects/{projectId}/notes/export?audioFileId={vid}")).StatusCode);
+
+        // One version per key; other users cannot see or delete it.
+        var twice = await c.PostAsJsonAsync($"/api/projects/{projectId}/song-versions", new { semitones = 2 });
+        Assert.Equal(HttpStatusCode.Conflict, twice.StatusCode);
+        Assert.Equal(vid, JsonDocument.Parse(await twice.Content.ReadAsStringAsync()).RootElement.GetProperty("audioFileId").GetGuid());
+        var other = await api.UserClientAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/api/projects/{projectId}/song-versions")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.DeleteAsync($"/api/projects/{projectId}/song-versions/{vid}")).StatusCode);
+
+        // Deleting the version removes its audio and analysis only.
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/projects/{projectId}/song-versions/{vid}")).StatusCode);
+        foreach (var audio in new[] { vid, bass, keys })
+            Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/audio/{audio}")).StatusCode);
+        Assert.Empty((await Json(await c.GetAsync($"/api/projects/{projectId}/song-versions"))).GetProperty("versions").EnumerateArray());
+        Assert.Equal(HttpStatusCode.NoContent, (await c.GetAsync($"/api/projects/{projectId}/notes?audioFileId={vid}")).StatusCode);
+        Assert.Equal(2, (await Json(await c.GetAsync($"/api/projects/{projectId}/notes"))).GetProperty("notes").GetProperty("keys").GetArrayLength());
+
+        // A project with versions still deletes cleanly.
+        var down = await Json(await c.PostAsJsonAsync($"/api/projects/{projectId}/song-versions", new { semitones = -3 }));
+        await WaitForJobAsync(c, down.GetProperty("jobId").GetGuid());
+        Assert.Equal("E major", Assert.Single((await Json(await c.GetAsync($"/api/projects/{projectId}/song-versions"))).GetProperty("versions").EnumerateArray()).GetProperty("keyName").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/projects/{projectId}")).StatusCode);
+    }
+
+    [Fact]
     public async Task Stem_separation_stores_every_stem_as_its_own_audio_file_and_never_overwrites_original()
     {
         var c = await api.UserClientAsync();

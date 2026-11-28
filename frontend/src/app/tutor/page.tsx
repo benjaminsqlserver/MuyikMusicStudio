@@ -6,6 +6,7 @@ import AppShell from "@/components/AppShell";
 import { Badge, Button, Card, Empty, ErrorText, Field, inputCls, Spinner } from "@/components/ui";
 import { api, formatBytes, formatTime, ProjectSummary } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { interval } from "@/lib/transpose";
 import { pretty } from "@/lib/tutor";
 import { uploadAudio } from "@/lib/upload";
 
@@ -109,6 +110,15 @@ function Inner() {
                 <Link href={`/tutor/${p.projectId}`} className="rounded-lg border border-line bg-surface-2 px-2 py-1.5 hover:border-accent">Audio chords</Link>
                 <Link href={`/tutor/${p.projectId}/notes`} className="rounded-lg border border-line bg-surface-2 px-2 py-1.5 hover:border-accent">Actual notes</Link>
               </div>
+              {!!p.versions?.length && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs" data-testid="other-keys">
+                  <span className="text-muted">Other keys:</span>
+                  {p.versions.map((v) => (
+                    <Link key={v.audioFileId} href={`/tutor/${p.projectId}/played?v=${v.audioFileId}`} title={`${interval(v.semitones)} semitones`}
+                      className="rounded-md border border-line px-2 py-0.5 font-semibold hover:border-accent">{v.keyName ? pretty(v.keyName) : interval(v.semitones)}</Link>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
         </div>

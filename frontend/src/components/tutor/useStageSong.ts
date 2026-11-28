@@ -7,8 +7,9 @@ import { useJobUpdates } from "@/lib/realtime";
 /** What is heard: the whole recording, or only the bass and / or keyboard player. */
 export type Mix = "full" | "both" | "bass" | "keys";
 
-/** Song data, audio playback and "play just this part" shared by the chord stage and the notes stage. */
-export function useStageSong(id: string, withNotes = false, withParts = false) {
+/** Song data, audio playback and "play just this part" shared by the chord stage and the notes stage.
+ * `version` is the audio file of a saved key version of the song; without it the original upload is used. */
+export function useStageSong(id: string, withNotes = false, withParts = false, version?: string | null) {
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [chords, setChords] = useState<ChordsResponse | null>(null);
   const [notes, setNotes] = useState<NotesResponse | null>(null);
@@ -22,20 +23,24 @@ export function useStageSong(id: string, withNotes = false, withParts = false) {
 
   const reload = useCallback(async () => {
     try {
+      const of = version ? `?audioFileId=${encodeURIComponent(version)}` : "";
       const [d, c, n] = await Promise.all([
         api<ProjectDetail>(`/api/projects/${id}`),
-        api<ChordsResponse>(`/api/projects/${id}/chords`),
-        withNotes ? api<NotesResponse | undefined>(`/api/projects/${id}/notes`) : Promise.resolve(undefined),
+        api<ChordsResponse>(`/api/projects/${id}/chords${of}`),
+        withNotes ? api<NotesResponse | undefined>(`/api/projects/${id}/notes${of}`) : Promise.resolve(undefined),
       ]);
       setDetail(d);
       setChords(c);
       setNotes((old) => (n && old?.noteTranscriptionId === n.noteTranscriptionId && old.keysAudioFileId === n.keysAudioFileId && old.bassAudioFileId === n.bassAudioFileId ? old : n ?? null));
     } catch (e) { setError((e as Error).message); }
-  }, [id, withNotes]);
+  }, [id, withNotes, version]);
   useEffect(() => { reload(); }, [reload]);
   useJobUpdates((u) => { if (u.projectId === id && (u.jobType === "Analyze" || u.jobType === "TranscribeNotes")) reload(); });
 
-  const activeJob = (type: string) => detail?.jobs.find((j) => j.jobType === type && (j.status === "Queued" || j.status === "Running"));
+  const fileId = version ?? detail?.project.originalAudioFileId;
+  // Only the jobs run on the audio shown: a version and the original are analysed separately.
+  const jobs = detail?.jobs.filter((j) => j.inputAudioFileId === fileId) ?? [];
+  const activeJob = (type: string) => jobs.find((j) => j.jobType === type && (j.status === "Queued" || j.status === "Running"));
   const busy = !!(activeJob("Analyze") || activeJob("TranscribeNotes"));
   // SignalR is the main signal; polling covers a dropped connection.
   useEffect(() => {
@@ -44,8 +49,8 @@ export function useStageSong(id: string, withNotes = false, withParts = false) {
     return () => clearInterval(t);
   }, [busy, reload]);
 
-  const original = detail?.files.find((f) => f.audioFileId === detail.project.originalAudioFileId);
-  const audioId = original?.processingStatus === "Completed" ? original.audioFileId : undefined;
+  const file = detail?.files.find((f) => f.audioFileId === fileId);
+  const audioId = file?.processingStatus === "Completed" ? file.audioFileId : undefined;
 
   useEffect(() => {
     if (!audioId) return;
@@ -100,5 +105,5 @@ export function useStageSong(id: string, withNotes = false, withParts = false) {
     } catch (e) { setNotice((e as Error).message); }
   }, [audioId, id, reload]);
 
-  return { detail, chords, notes, error, notice, time, player, audioId, activeJob, hasParts, mix, setMix, togglePlay, seek, pauseAt, playPart, startJob };
+  return { detail, jobs, chords, notes, error, notice, time, player, audioId, activeJob, hasParts, mix, setMix, togglePlay, seek, pauseAt, playPart, startJob };
 }

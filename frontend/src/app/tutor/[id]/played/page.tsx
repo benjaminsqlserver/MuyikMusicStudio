@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import NotesPiano from "@/components/tutor/NotesPiano";
+import KeyVersions, { useVersionParam, withVersion } from "@/components/tutor/KeyVersions";
 import { PlayerNotes, Segmented } from "@/components/tutor/StageParts";
 import { Mix, useStageSong } from "@/components/tutor/useStageSong";
 import { Button, cx, ErrorText, Spinner } from "@/components/ui";
@@ -29,7 +30,8 @@ export default function PlayedChordsPage() {
 
 function Stage({ advanced }: { advanced: boolean }) {
   const { id } = useParams<{ id: string }>();
-  const s = useStageSong(id, true, true);
+  const version = useVersionParam();
+  const s = useStageSong(id, true, true, version);
   const { detail, chords, notes, player, time, audioId, hasParts, mix, setMix, togglePlay, seek, pauseAt, playPart } = s;
   const [mode, setMode] = useState<Mode>("play");
   const [tutorTime, setTutorTime] = useState(0);
@@ -108,7 +110,7 @@ function Stage({ advanced }: { advanced: boolean }) {
   const download = async () => {
     setDownloading(true);
     setDownloadError(null);
-    try { await downloadFile(`/api/projects/${id}/notes/export`, "notes.xlsx"); } catch (e) { setDownloadError((e as Error).message); } finally { setDownloading(false); }
+    try { await downloadFile(`/api/projects/${id}/notes/export${version ? `?audioFileId=${version}` : ""}`, "notes.xlsx"); } catch (e) { setDownloadError((e as Error).message); } finally { setDownloading(false); }
   };
 
   useEffect(() => {
@@ -139,7 +141,7 @@ function Stage({ advanced }: { advanced: boolean }) {
   if (!detail || !chords) return <div className="flex h-screen items-center justify-center text-muted"><Spinner /></div>;
 
   const job = s.activeJob("TranscribeNotes");
-  const last = detail.jobs.find((j) => j.jobType === "TranscribeNotes");
+  const last = s.jobs.find((j) => j.jobType === "TranscribeNotes");
   if (!song) {
     return (
       <div className="flex h-screen flex-col items-center justify-center gap-4 p-6 text-center">
@@ -151,7 +153,8 @@ function Stage({ advanced }: { advanced: boolean }) {
             <Button variant="primary" onClick={() => s.startJob("TranscribeNotes", { advancedChords: advanced })}>Detect bass and keyboard notes</Button>
           </>}
         <ErrorText error={s.notice} />
-        <Link href={`/tutor/${id}`} className="text-sm text-muted underline">See the quick chart instead</Link>
+        <Link href={withVersion(`/tutor/${id}`, version)} className="text-sm text-muted underline">See the quick chart instead</Link>
+        <KeyVersions projectId={id} version={version} />
       </div>
     );
   }
@@ -167,9 +170,10 @@ function Stage({ advanced }: { advanced: boolean }) {
         <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{detail.project.title}</h1>
         {key && <span className="rounded-lg bg-accent/15 px-3 py-1 text-lg font-bold text-accent">Key: {pretty(key.tonic)} {key.mode}</span>}
         {detail.project.bpm && <span className="text-sm text-muted">{Math.round(detail.project.bpm)} BPM{detail.project.timeSignature && ` · ${detail.project.timeSignature}`}</span>}
+        <KeyVersions projectId={id} version={version} />
         <Segmented label="Mode" value={mode} onChange={switchMode} options={[["play", "Play along"], ["tutor", "Tutor mode"]]} />
         <Button size="sm" onClick={download} loading={downloading} title="Time, bass notes and piano/keyboard notes">Download Excel</Button>
-        <Link href={`/tutor/${id}/notes`} className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-xs hover:border-muted">Actual notes</Link>
+        <Link href={withVersion(`/tutor/${id}/notes`, version)} className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-xs hover:border-muted">Actual notes</Link>
         <Button size="sm" onClick={() => setShowList(!showList)} aria-pressed={showList}>All chords ({vocabulary.length})</Button>
         <Button size="sm" onClick={toggleFullscreen}>Full screen</Button>
       </header>

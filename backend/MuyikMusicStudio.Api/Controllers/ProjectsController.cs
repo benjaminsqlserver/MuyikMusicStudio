@@ -35,6 +35,7 @@ public class ProjectsController(AppDbContext db, PlanService plans, JobService j
                 p.ProjectId, p.Title, p.Artist, p.Bpm, p.KeyName, p.TimeSignature, p.DurationSeconds, p.CreatedAt, p.UpdatedAt, p.OriginalAudioFileId,
                 stemCount = db.AudioStems.Count(s => s.ProjectId == p.ProjectId),
                 storageBytes = db.AudioFiles.Where(a => a.ProjectId == p.ProjectId).Sum(a => (long?)a.FileSizeBytes) ?? 0,
+                versions = db.SongVersions.Where(v => v.ProjectId == p.ProjectId).OrderBy(v => v.Semitones).Select(v => new { v.AudioFileId, v.Semitones, v.KeyName }).ToList(),
             }).ToListAsync();
         return Ok(list);
     }
@@ -87,6 +88,7 @@ public class ProjectsController(AppDbContext db, PlanService plans, JobService j
         await db.MusicalKeys.Where(s => s.ProjectId == id).ExecuteDeleteAsync();
         await db.LyricsTranscriptions.Where(s => s.ProjectId == id).ExecuteDeleteAsync();
         await db.NoteTranscriptions.Where(s => s.ProjectId == id).ExecuteDeleteAsync();
+        await db.SongVersions.Where(s => s.ProjectId == id).ExecuteDeleteAsync();
         await db.MasteringProjects.Where(s => s.ProjectId == id).ExecuteDeleteAsync();
         await db.AudioProcessingJobs.Where(s => s.ProjectId == id).ExecuteDeleteAsync();
         await db.SavedLoops.Where(s => s.ProjectId == id).ExecuteDeleteAsync();
@@ -296,6 +298,100 @@ public class ProjectsController(AppDbContext db, PlanService plans, JobService j
         return Ok(new { masteringProject = mp, job });
     }
 
+    // ------------------------------------------------------------- the song in other keys
+
+    /// <summary>The original and every saved key version of the song, plus versions still being made.</summary>
+    [HttpGet("{id:guid}/song-versions")]
+    public async Task<IActionResult> SongVersions(Guid id)
+    {
+        var p = await OwnedAsync(id);
+        var original = p.OriginalAudioFileId;
+        var versions = await db.SongVersions.Where(v => v.ProjectId == id).OrderBy(v => v.Semitones).ToListAsync();
+        var audioIds = versions.Select(v => v.AudioFileId).Append(original ?? Guid.Empty).ToList();
+        var withNotes = await db.NoteTranscriptions.Where(n => n.ProjectId == id && audioIds.Contains(n.AudioFileId)).Select(n => n.AudioFileId).Distinct().ToListAsync();
+        var key = await db.MusicalKeys.Where(k => k.ProjectId == id && k.AudioFileId == original).OrderByDescending(k => k.DetectedAt).FirstOrDefaultAsync();
+        var making = await db.AudioProcessingJobs.Where(j => j.ProjectId == id && j.JobType == JobType.TransposeSong)
+            .OrderByDescending(j => j.CreatedAt).Take(10).ToListAsync();
+        return Ok(new
+        {
+            original = original == null ? null : new { audioFileId = original, keyName = key?.KeyName, hasNotes = withNotes.Contains(original.Value) },
+            versions = versions.Select(v => new { v.SongVersionId, v.AudioFileId, v.Semitones, v.KeyName, v.CreatedAt, hasNotes = withNotes.Contains(v.AudioFileId) }),
+            // Finished jobs are already versions; failed ones stay listed so the user sees why.
+            jobs = making.Where(j => j.Status != JobStatus.Completed).Select(j => new { j.JobId, j.Status, j.Progress, j.ErrorMessage, j.ParametersJson, j.CreatedAt }),
+        });
+    }
+
+    /// <summary>Transposes the original recording (and the separated bass/keyboard parts, when they exist) to another key and
+    /// saves the result as a version of this song, with the key, chord chart and played notes moved by the same interval.</summary>
+    [HttpPost("{id:guid}/song-versions")]
+    public async Task<IActionResult> CreateSongVersion(Guid id, SongVersionRequest req)
+    {
+        var p = await OwnedAsync(id);
+        if (p.OriginalAudioFileId is not Guid original) return BadRequest(new { error = "Upload the song first." });
+        if (req.Semitones is < -11 or > 11 or 0) return BadRequest(new { error = "Choose a different key: from 11 semitones down to 11 semitones up." });
+        var existing = await db.SongVersions.FirstOrDefaultAsync(v => v.ProjectId == id && v.Semitones == req.Semitones);
+        if (existing != null) return Conflict(new { error = $"This song is already saved in {(existing.KeyName == "" ? "that key" : existing.KeyName)}.", audioFileId = existing.AudioFileId });
+        var busy = await db.AudioProcessingJobs.Where(j => j.ProjectId == id && j.JobType == JobType.TransposeSong && (j.Status == JobStatus.Queued || j.Status == JobStatus.Running))
+            .Select(j => j.ParametersJson).ToListAsync();
+        if (busy.Any(json => JsonDocument.Parse(json).RootElement.TryGetProperty("semitones", out var s) && s.GetInt32() == req.Semitones))
+            return Conflict(new { error = "This key is already being made." });
+
+        var key = await db.MusicalKeys.Where(k => k.ProjectId == id && k.AudioFileId == original).OrderByDescending(k => k.DetectedAt).FirstOrDefaultAsync();
+        var target = key == null ? null : SongTransposer.MoveKey(key.Tonic, key.Mode, req.Semitones)?.Name;
+        // The isolated players are moved too, so "hear only the bass / keyboard" keeps working in the new key.
+        var notes = await db.NoteTranscriptions.Where(n => n.ProjectId == id && n.AudioFileId == original).OrderByDescending(n => n.CreatedAt).FirstOrDefaultAsync();
+        var parts = new List<string>();
+        var extra = new List<string>();
+        foreach (var (fid, category) in new[] { (notes?.BassAudioFileId, "Bass"), (notes?.KeysAudioFileId, "Keys") })
+            if (fid is Guid g && await db.AudioFiles.AnyAsync(a => a.AudioFileId == g && a.ProcessingStatus == ProcessingStatus.Completed))
+            {
+                extra.Add(g.ToString());
+                parts.Add(category);
+            }
+
+        var plan = await plans.GetPlanAsync(User.UserId());
+        var parameters = new Dictionary<string, object?>
+        {
+            ["semitones"] = req.Semitones, ["targetKey"] = target, ["parts"] = parts, ["extraAudioFileIds"] = extra,
+            ["format"] = "mp3", ["quality"] = plan.MaxExportQuality == "standard" ? "standard" : "high",
+        };
+        var job = await jobs.CreateAsync(User.UserId(), id, original, JobType.TransposeSong, parameters);
+        await audit.LogAsync(User.UserId(), "song-version.create", "MusicProject", id.ToString(), $"{req.Semitones:+0;-0} semitones {target}");
+        return Ok(job);
+    }
+
+    /// <summary>Deletes one key version: its audio, its parts' audio and everything detected from them. The original is untouched.</summary>
+    [HttpDelete("{id:guid}/song-versions/{audioFileId:guid}")]
+    public async Task<IActionResult> DeleteSongVersion(Guid id, Guid audioFileId)
+    {
+        await OwnedAsync(id);
+        var v = await db.SongVersions.FirstOrDefaultAsync(x => x.ProjectId == id && x.AudioFileId == audioFileId);
+        if (v == null) return NotFound(new { error = "Version not found." });
+        var parts = await db.NoteTranscriptions.Where(n => n.AudioFileId == audioFileId).Select(n => new { n.BassAudioFileId, n.KeysAudioFileId }).ToListAsync();
+        // Its bass/keyboard parts, and any stems separated from it, go with it.
+        var stems = await db.AudioStems.Where(s => s.SourceAudioFileId == audioFileId).Select(s => s.AudioFileId).ToListAsync();
+        var ids = parts.SelectMany(x => new[] { x.BassAudioFileId, x.KeysAudioFileId }).OfType<Guid>().Concat(stems).Append(audioFileId).Distinct().ToList();
+        if (await db.AudioProcessingJobs.AnyAsync(j => ids.Contains(j.InputAudioFileId) && (j.Status == JobStatus.Running || j.Status == JobStatus.Queued)))
+            return Conflict(new { error = "Wait for this version's running jobs to finish before deleting it." });
+        await db.InTransactionAsync(async () =>
+        {
+            if (db.Database.IsRelational())
+                await db.AudioFileContents.Where(c => ids.Contains(c.AudioFileId)).ExecuteUpdateAsync(s => s.SetProperty(c => c.AudioData, (byte[]?)null));
+            await db.SongVersions.Where(x => x.SongVersionId == v.SongVersionId).ExecuteDeleteAsync();
+            await db.AudioFileVersions.Where(x => ids.Contains(x.StoredAudioFileId) || ids.Contains(x.AudioFileId)).ExecuteDeleteAsync();
+            await db.AudioStems.Where(x => ids.Contains(x.AudioFileId) || ids.Contains(x.SourceAudioFileId)).ExecuteDeleteAsync();
+            await db.DetectedChords.Where(x => ids.Contains(x.AudioFileId)).ExecuteDeleteAsync();
+            await db.MusicalKeys.Where(x => ids.Contains(x.AudioFileId)).ExecuteDeleteAsync();
+            await db.NoteTranscriptions.Where(x => ids.Contains(x.AudioFileId)).ExecuteDeleteAsync();
+            await db.LyricsTranscriptions.Where(x => ids.Contains(x.AudioFileId)).ExecuteDeleteAsync();
+            await db.MasteringProjects.Where(x => ids.Contains(x.InputAudioFileId) || (x.OutputAudioFileId != null && ids.Contains(x.OutputAudioFileId.Value))).ExecuteDeleteAsync();
+            await db.AudioProcessingJobs.Where(x => ids.Contains(x.InputAudioFileId)).ExecuteDeleteAsync();
+            foreach (var fid in ids) await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM dbo.AudioFiles WHERE AudioFileId = {fid}");
+        });
+        await audit.LogAsync(User.UserId(), "song-version.delete", "MusicProject", id.ToString(), $"{v.Semitones:+0;-0} semitones {v.KeyName}");
+        return NoContent();
+    }
+
     // ------------------------------------------------------------- versions
 
     [HttpGet("{id:guid}/versions")]
@@ -309,6 +405,7 @@ public class ProjectsController(AppDbContext db, PlanService plans, JobService j
     internal static string SafeName(string s) => string.Concat(s.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
 }
 
+public record SongVersionRequest([Range(-11, 11)] int Semitones);
 public record BatchJobRequest([Required] string JobType, [Required] List<Guid> AudioFileIds, Dictionary<string, object?>? Parameters);
 
 public static class MasteringPresets

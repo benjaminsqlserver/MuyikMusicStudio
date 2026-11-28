@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import KeyVersions, { useVersionParam, withVersion } from "@/components/tutor/KeyVersions";
 import StagePiano from "@/components/tutor/StagePiano";
 import { useStageSong } from "@/components/tutor/useStageSong";
 import { Button, cx, ErrorText, Spinner } from "@/components/ui";
@@ -25,7 +26,8 @@ export default function TutorStagePage() {
 
 function Stage({ advanced }: { advanced: boolean }) {
   const { id } = useParams<{ id: string }>();
-  const { detail, chords: data, error, notice, time, player, audioId, activeJob: jobOf, togglePlay, seek, pauseAt, playPart, startJob } = useStageSong(id);
+  const version = useVersionParam();
+  const { detail, jobs, chords: data, error, notice, time, player, audioId, activeJob: jobOf, togglePlay, seek, pauseAt, playPart, startJob } = useStageSong(id, false, false, version);
   const activeJob = jobOf("Analyze") ?? jobOf("TranscribeNotes");
   const [mode, setMode] = useState<Mode>("play");
   const [tutorTime, setTutorTime] = useState(0);      // tutor position is a time, so it survives a re-analysis
@@ -119,10 +121,12 @@ function Stage({ advanced }: { advanced: boolean }) {
   if (error) return <div className="space-y-3 p-6"><ErrorText error={error} /><Link href="/tutor" className="text-sm underline">Back to Chord Tutor</Link></div>;
   if (!detail || !data) return <div className="flex h-screen items-center justify-center text-muted"><Spinner /></div>;
 
-  const finished = detail.jobs.filter((j) => (j.jobType === "Analyze" || j.jobType === "TranscribeNotes") && j.status === "Completed")
+  const chartJob = (j: Job) => (j.jobType === "Analyze" || j.jobType === "TranscribeNotes") && j.status === "Completed";
+  // A key version starts with the original's chart moved to its key, so it is as accurate as the original's until it is detected again.
+  const finished = (jobs.some(chartJob) ? jobs : detail.jobs.filter((j) => j.inputAudioFileId === detail.project.originalAudioFileId)).filter(chartJob)
     .sort((a, b) => (b.completedAt ?? "").localeCompare(a.completedAt ?? ""));
   const accurate = finished.length > 0 && isAccurate(finished[0]);
-  const failed = detail.jobs.find((j) => j.jobType === "Analyze");
+  const failed = jobs.find((j) => j.jobType === "Analyze");
   const duration = player?.duration || detail.project.durationSeconds || 0;
 
   if (!steps.length) {
@@ -149,14 +153,15 @@ function Stage({ advanced }: { advanced: boolean }) {
         <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{detail.project.title}</h1>
         {data.key && <span className="rounded-lg bg-accent/15 px-3 py-1 text-lg font-bold text-accent" title={`${Math.round(data.key.confidence * 100)}% confidence`}>Key: {pretty(data.key.tonic)} {data.key.mode}</span>}
         {detail.project.bpm && <span className="text-sm text-muted">{Math.round(detail.project.bpm)} BPM{detail.project.timeSignature && ` · ${detail.project.timeSignature}`}</span>}
+        <KeyVersions projectId={id} version={version} />
         <div className="flex overflow-hidden rounded-lg border border-line" role="group" aria-label="Mode">
           {(["play", "tutor"] as Mode[]).map((m) => (
             <button key={m} onClick={() => switchMode(m)} aria-pressed={mode === m}
               className={cx("px-4 py-1.5 text-sm font-semibold", mode === m ? "bg-accent text-accent-ink" : "text-muted hover:text-ink")}>{m === "play" ? "Play along" : "Tutor mode"}</button>
           ))}
         </div>
-        <Link href={`/tutor/${id}/played`} className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-xs hover:border-muted">Played chords</Link>
-        <Link href={`/tutor/${id}/notes`} className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-xs hover:border-muted">Actual notes</Link>
+        <Link href={withVersion(`/tutor/${id}/played`, version)} className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-xs hover:border-muted">Played chords</Link>
+        <Link href={withVersion(`/tutor/${id}/notes`, version)} className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-xs hover:border-muted">Actual notes</Link>
         <Button size="sm" onClick={() => setShowList(!showList)} aria-pressed={showList}>All chords ({vocabulary.length})</Button>
         <Button size="sm" onClick={toggleFullscreen}>Full screen</Button>
       </header>

@@ -260,7 +260,7 @@ public class JobProcessor(AppDbContext db, IAudioStorage storage, IAiServiceClie
         [JobType.Analyze] = "analyze", [JobType.Separate] = "separate", [JobType.Transcribe] = "transcribe",
         [JobType.Transform] = "transform", [JobType.Master] = "master", [JobType.VocalPitch] = "vocal-pitch",
         [JobType.VocalCleanup] = "vocal-cleanup", [JobType.VocalAlign] = "vocal-align", [JobType.Harmony] = "harmony",
-        [JobType.Mixdown] = "mixdown", [JobType.TranscribeNotes] = "transcribe-notes",
+        [JobType.Mixdown] = "mixdown", [JobType.TranscribeNotes] = "transcribe-notes", [JobType.TransposeSong] = "transpose-song",
     };
 
     public async Task RunAsync(Guid jobId, CancellationToken ct)
@@ -499,6 +499,11 @@ public class JobProcessor(AppDbContext db, IAudioStorage storage, IAiServiceClie
                 });
                 break;
             }
+            case JobType.TransposeSong:
+            {
+                await PersistSongVersionAsync(job, input, response, created, ct);
+                break;
+            }
             case JobType.Master:
             {
                 var mp = await db.MasteringProjects.FirstOrDefaultAsync(m => m.JobId == job.JobId, ct);
@@ -514,6 +519,51 @@ public class JobProcessor(AppDbContext db, IAudioStorage storage, IAiServiceClie
         }
         await db.SaveChangesAsync(ct);
     }
+
+    /// <summary>The transposed audio becomes a version of the same song: the original's key, chord chart and played notes
+    /// are moved by the same interval and stored against the new audio, with the transposed bass/keyboard parts.</summary>
+    private async Task PersistSongVersionAsync(AudioProcessingJob job, AudioFile input, AiResponse response, List<AudioFile> created, CancellationToken ct)
+    {
+        int semitones;
+        using (var p = JsonDocument.Parse(job.ParametersJson)) semitones = p.RootElement.GetProperty("semitones").GetInt32();
+        var song = created.FirstOrDefault(c => c.AudioCategory == AudioCategory.Transformed)
+            ?? throw new AiServiceException("The AI service returned no transposed song.", retryable: false);
+        var bass = created.FirstOrDefault(c => c.AudioCategory == AudioCategory.Bass);
+        var keys = created.FirstOrDefault(c => c.AudioCategory == AudioCategory.Keys);
+
+        var sourceKey = await db.MusicalKeys.Where(k => k.AudioFileId == input.AudioFileId).OrderByDescending(k => k.DetectedAt).FirstOrDefaultAsync(ct);
+        var key = SongTransposer.Key(sourceKey, semitones, song.AudioFileId);
+        var flats = key != null && ChordTheory.NoteIndex(key.Tonic) is int t && SongTransposer.KeyUsesFlats(t, key.Mode);
+        if (key != null) db.MusicalKeys.Add(key);
+
+        var chords = await db.DetectedChords.AsNoTracking().Where(c => c.AudioFileId == input.AudioFileId).OrderBy(c => c.OrderIndex).ToListAsync(ct);
+        db.DetectedChords.AddRange(chords.Select(c => SongTransposer.Chord(c, semitones, flats, song.AudioFileId)));
+
+        var notes = await db.NoteTranscriptions.AsNoTracking().Where(n => n.AudioFileId == input.AudioFileId).OrderByDescending(n => n.CreatedAt).FirstOrDefaultAsync(ct);
+        if (notes != null)
+            db.NoteTranscriptions.Add(new NoteTranscription
+            {
+                ProjectId = job.ProjectId, AudioFileId = song.AudioFileId, NotesJson = SongTransposer.Notes(notes.NotesJson, semitones),
+                BassAudioFileId = bass?.AudioFileId, KeysAudioFileId = keys?.AudioFileId,
+                Engine = Clip($"{notes.Engine} {semitones:+0;-0}st", 64),
+            });
+
+        // "Song - in A major (+2).mp3" reads better in the file list than the AI service's output names.
+        var baseName = Clip(Path.GetFileNameWithoutExtension(input.FileName), 180);
+        var label = (key != null ? $"in {key.KeyName} " : "") + $"({semitones:+0;-0})";
+        song.FileName = $"{baseName} - {label}.{song.FileExtension}";
+        song.DurationSeconds ??= input.DurationSeconds;
+        foreach (var part in new[] { bass, keys })
+            if (part != null) part.FileName = $"{baseName} - {(part == bass ? "bass" : "keyboard")} {label}.{part.FileExtension}";
+
+        db.SongVersions.Add(new SongVersion
+        {
+            ProjectId = job.ProjectId, SourceAudioFileId = input.AudioFileId, AudioFileId = song.AudioFileId,
+            Semitones = semitones, KeyName = key?.KeyName ?? "", JobId = job.JobId,
+        });
+    }
+
+    private static string Clip(string s, int max) => s.Length > max ? s[..max] : s;
 
     private static double? GetDouble(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;

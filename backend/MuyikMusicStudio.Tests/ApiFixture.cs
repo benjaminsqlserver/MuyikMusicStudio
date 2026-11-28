@@ -135,6 +135,16 @@ public class FakeAiClient : IAiServiceClient
                 if (parametersJson.Contains("partsOnly")) break;
                 result = """{"keys":[{"start":0,"end":1,"midi":60,"velocity":0.7},{"start":0,"end":1,"midi":64,"velocity":0.6}],"bass":[{"start":0,"end":1,"midi":36,"velocity":0.8}],"beats":[0,0.5,1,1.5],"analysis":{"bpm":98.0,"time_signature":"4/4","key":{"name":"G major","tonic":"G","mode":"major","confidence":0.95,"alternatives":[]},"chords":[{"start":0,"end":2,"name":"G","root":"G","quality":"","bass":null,"confidence":0.95}]}}""";
                 break;
+            case "transpose-song":
+            {
+                using var p = JsonDocument.Parse(parametersJson);
+                var st = p.RootElement.GetProperty("semitones").GetInt32();
+                result = $$"""{"semitones":{{st}}}""";
+                outputs.Add(new AiOutput { Name = "song.mp3", Category = "Transformed", Extension = "mp3", MimeType = "audio/mpeg", DurationSeconds = 2 });
+                foreach (var part in p.RootElement.GetProperty("parts").EnumerateArray())
+                    outputs.Add(new AiOutput { Name = $"{part.GetString()!.ToLowerInvariant()}.mp3", Category = part.GetString()!, Extension = "mp3", MimeType = "audio/mpeg" });
+                break;
+            }
             case "master":
                 result = """{"integrated_lufs":-12.1,"true_peak_db":-1.0}""";
                 outputs.Add(new AiOutput { Name = "mastered.wav", Category = "Mastered" });

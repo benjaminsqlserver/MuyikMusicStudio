@@ -193,3 +193,32 @@ def test_unknown_operation():
 def test_result_path_traversal_blocked():
     assert client.get("/v1/results/" + "a" * 32 + "/..%2Fmain.py", headers=HEADERS).status_code in (400, 404)
     assert client.get("/v1/results/notahexid/x.wav", headers=HEADERS).status_code == 400
+
+
+def test_transpose_song_moves_song_and_parts_to_the_new_key():
+    """C - G - Am - F up 2 semitones must analyse as D - A - Bm - G, at the same length, with one output per part."""
+    wav = progression_wav()
+    bass = io.BytesIO()
+    sf.write(bass, tone([36], 4.0), SR, format="WAV")
+    r = post("transpose-song", [wav, bass.getvalue()], {"semitones": 2, "parts": ["Bass"], "targetKey": "D major", "format": "mp3"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert [o["category"] for o in body["outputs"]] == ["Transformed", "Bass"]
+    assert all(o["extension"] == "mp3" for o in body["outputs"])
+    assert body["outputs"][0]["duration_seconds"] == pytest.approx(16, abs=0.3)
+    assert "D major" in body["outputs"][0]["description"]
+    song = client.get(f"/v1/results/{body['result_id']}/{body['outputs'][0]['name']}", headers=HEADERS).content
+    fetch_and_cleanup(body)
+
+    res = client.post("/v1/process/analyze", headers=HEADERS, files=[("files", ("song.mp3", song, "audio/mpeg"))],
+                      data={"params": json.dumps({"advancedChords": False})}).json()["result"]
+    assert res["key"]["name"] in ("D major", "B minor")
+    names = {c["name"].split("/")[0] for c in res["chords"]}
+    assert {"D", "A", "Bm", "G"} <= names, names
+
+
+def test_transpose_song_rejects_bad_requests():
+    wav = progression_wav()
+    assert post("transpose-song", [wav], {"semitones": 0}).status_code == 422
+    assert post("transpose-song", [wav], {"semitones": 12}).status_code == 422
+    assert post("transpose-song", [wav, wav], {"semitones": 2}).status_code == 422  # extra input without its part category

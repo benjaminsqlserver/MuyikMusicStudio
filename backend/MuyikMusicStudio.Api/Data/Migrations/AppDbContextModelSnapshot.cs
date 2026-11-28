@@ -815,6 +815,45 @@ namespace MuyikMusicStudio.Api.Data.Migrations
                     b.ToTable("SavedLoops");
                 });
 
+            modelBuilder.Entity("MuyikMusicStudio.Api.Domain.SongVersion", b =>
+                {
+                    b.Property<Guid>("SongVersionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AudioFileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("JobId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("KeyName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Semitones")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("SourceAudioFileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("SongVersionId");
+
+                    b.HasIndex("AudioFileId")
+                        .IsUnique();
+
+                    b.HasIndex("ProjectId", "Semitones");
+
+                    b.ToTable("SongVersions");
+                });
+
             modelBuilder.Entity("MuyikMusicStudio.Api.Domain.SubscriptionPlan", b =>
                 {
                     b.Property<int>("SubscriptionPlanId")
@@ -1299,6 +1338,21 @@ namespace MuyikMusicStudio.Api.Data.Migrations
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MuyikMusicStudio.Api.Domain.SongVersion", b =>
+                {
+                    b.HasOne("MuyikMusicStudio.Api.Domain.AudioFile", null)
+                        .WithMany()
+                        .HasForeignKey("AudioFileId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("MuyikMusicStudio.Api.Domain.MusicProject", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

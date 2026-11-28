@@ -844,3 +844,52 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261128172608_SongVersions'
+)
+BEGIN
+    CREATE TABLE [SongVersions] (
+        [SongVersionId] uniqueidentifier NOT NULL,
+        [ProjectId] uniqueidentifier NOT NULL,
+        [SourceAudioFileId] uniqueidentifier NOT NULL,
+        [AudioFileId] uniqueidentifier NOT NULL,
+        [Semitones] int NOT NULL,
+        [KeyName] nvarchar(40) NOT NULL,
+        [JobId] uniqueidentifier NULL,
+        [CreatedAt] datetime2 NOT NULL,
+        CONSTRAINT [PK_SongVersions] PRIMARY KEY ([SongVersionId]),
+        CONSTRAINT [FK_SongVersions_AudioFiles_AudioFileId] FOREIGN KEY ([AudioFileId]) REFERENCES [AudioFiles] ([AudioFileId]),
+        CONSTRAINT [FK_SongVersions_MusicProjects_ProjectId] FOREIGN KEY ([ProjectId]) REFERENCES [MusicProjects] ([ProjectId]) ON DELETE CASCADE
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261128172608_SongVersions'
+)
+BEGIN
+    CREATE UNIQUE INDEX [IX_SongVersions_AudioFileId] ON [SongVersions] ([AudioFileId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261128172608_SongVersions'
+)
+BEGIN
+    CREATE INDEX [IX_SongVersions_ProjectId_Semitones] ON [SongVersions] ([ProjectId], [Semitones]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261128172608_SongVersions'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261128172608_SongVersions', N'10.0.15');
+END;
+
+COMMIT;
+GO
+

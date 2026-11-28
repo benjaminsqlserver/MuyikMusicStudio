@@ -69,6 +69,7 @@ export interface Me {
 export interface ProjectSummary {
   projectId: string; title: string; artist?: string; bpm?: number; keyName?: string; timeSignature?: string; durationSeconds?: number;
   createdAt: string; updatedAt: string; originalAudioFileId?: string; stemCount: number; storageBytes: number;
+  versions?: { audioFileId: string; semitones: number; keyName: string }[];
 }
 export interface AudioFile {
   audioFileId: string; projectId: string; fileName: string; fileExtension: string; mimeType: string; fileSizeBytes: number;
@@ -93,6 +94,13 @@ export interface ChordsResponse {
 export interface PlayedNote { start: number; end: number; midi: number; velocity: number }
 export interface SongNotes { keys: PlayedNote[]; bass: PlayedNote[]; beats: number[] }
 export interface NotesResponse { noteTranscriptionId: string; audioFileId: string; engine: string; createdAt: string; notes: SongNotes; bassAudioFileId?: string; keysAudioFileId?: string }
+/** The song in another key: same project, its own audio, key, chords and played notes. */
+export interface SongVersion { songVersionId: string; audioFileId: string; semitones: number; keyName: string; createdAt: string; hasNotes: boolean }
+export interface SongVersions {
+  original: { audioFileId: string; keyName?: string; hasNotes: boolean } | null;
+  versions: SongVersion[];
+  jobs: { jobId: string; status: string; progress: number; errorMessage?: string; parametersJson: string; createdAt: string }[];
+}
 export interface LyricWord { start: number; end: number; word: string }
 export interface LyricSegment { start: number; end: number; text: string; words?: LyricWord[] }
 export interface Lyrics { lyricsTranscriptionId: string; text: string; segmentsJson: string; language: string; engine: string; isEdited: boolean; updatedAt: string }

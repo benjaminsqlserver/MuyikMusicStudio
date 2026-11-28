@@ -269,6 +269,37 @@ def op_transform(inputs: list[Path], params: dict, out: Path):
         describe_output(path, path.name, "Transformed", None, name)], engine
 
 
+def _pitch_shift(src: Path, dest: Path, semitones: float, spec: EncodeSpec) -> tuple[Path, str]:
+    """Changes the pitch only (same tempo, formants preserved). Rubber Band when FFmpeg has it, else librosa."""
+    if ffmpeg_has_filter("rubberband"):
+        return transcode(src, dest, spec, f"rubberband=pitch={2 ** (semitones / 12):.6f}:formant=preserved:pitchq=quality"), "rubberband"
+    audio = decode(src, sr=SR)
+    return encode(np.stack([librosa.effects.pitch_shift(ch, sr=SR, n_steps=semitones) for ch in audio]), SR, dest, spec), "librosa-phase-vocoder"
+
+
+def op_transpose_song(inputs: list[Path], params: dict, out: Path):
+    """Moves a whole song to another key: the full recording first, then any isolated players' audio
+    (params.parts = the category of each extra input, e.g. ["Bass", "Keys"]) by the same interval,
+    so that "hear only the bass / keyboard" still works in the new key."""
+    semitones = int(params.get("semitones", 0))
+    if not (-11 <= semitones <= 11) or semitones == 0:
+        raise AudioError("semitones must be a whole number from -11 to 11, other than 0")
+    parts = [str(p) for p in params.get("parts", [])]
+    if len(parts) != len(inputs) - 1:
+        raise AudioError("give one part category for every extra input")
+    spec = _spec(params)
+    key = str(params.get("targetKey", "")).strip()[:40]
+    label = f"in {key} ({semitones:+d} semitones)" if key else f"{semitones:+d} semitones"
+    outputs, engine = [], ""
+    for i, src in enumerate(inputs):
+        category = "Transformed" if i == 0 else parts[i - 1]
+        name = "song" if i == 0 else f"{category.lower()}-{i}"
+        path, engine = _pitch_shift(src, out / name, semitones, spec)
+        what = "Song" if i == 0 else f"{category} part"
+        outputs.append(describe_output(path, path.name, category, None, f"{what} {label}"))
+    return {"semitones": semitones, "target_key": key or None}, outputs, engine
+
+
 # --------------------------------------------------------------------------- mastering
 
 MASTER_PRESETS = {
@@ -512,4 +543,5 @@ OPERATIONS = {
     "analyze": op_analyze, "separate": op_separate, "transcribe": op_transcribe, "transform": op_transform,
     "master": op_master, "vocal-pitch": op_vocal_pitch, "vocal-cleanup": op_vocal_cleanup,
     "vocal-align": op_vocal_align, "harmony": op_harmony, "mixdown": op_mixdown, "transcribe-notes": op_transcribe_notes,
+    "transpose-song": op_transpose_song,
 }

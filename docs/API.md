@@ -38,12 +38,16 @@ All endpoints except `auth/register|login|forgot-password|reset-password`, `acco
 | GET | `/{id}/lyrics/export?format=txt\|docx\|pdf` | File download. |
 | GET/POST | `/{id}/mastering` | POST `{audioFileId, preset, settings{targetLufs, lowGain, midGain, highGain, compression, stereoWidth, noiseReduction}, exportFormat, quality}` |
 | GET | `/{id}/versions` | Version history of the original. |
+| GET | `/{id}/song-versions` | The song in other keys: `{original{audioFileId, keyName, hasNotes}, versions[{songVersionId, audioFileId, semitones, keyName, createdAt, hasNotes}], jobs[]}` (jobs = versions still being made or failed). Pass a version's `audioFileId` to `chords`, `notes` and `notes/export`. |
+| POST | `/{id}/song-versions` | `{semitones}` (−11..11, not 0). Queues a `TransposeSong` job on the original: the recording and the separated bass/keyboard are pitch-shifted (Rubber Band, same tempo, formants kept), then the key, chord chart and played notes are moved by the same interval and saved against the new audio. 409 with `audioFileId` if that key already exists. |
+| DELETE | `/{id}/song-versions/{audioFileId}` | Deletes one key version with its parts' audio and analysis; the original is untouched. |
 
 ### Job types and parameters
 | jobType | parameters | Plan |
 |---|---|---|
 | `Analyze` | `advancedChords: bool`, `isolateInstruments: bool` (high accuracy: removes vocals + drums first, takes minutes on CPU) | all (quick pass is automatic on upload) |
 | `TranscribeNotes` | `advancedChords: bool`. Keyboard and bass notes plus the two players' audio; also refreshes key and chords. `partsOnly: bool` only (re)creates the audio. Minutes on CPU | all |
+| `TransposeSong` | Created by `POST /{id}/song-versions`, not by `/jobs`. `semitones`, `targetKey`, `parts[]` + `extraAudioFileIds[]` (the bass/keyboard audio), `format`, `quality` | all |
 | `Separate` | `stems: 2\|4\|6`, `format` | stems ≤ plan level |
 | `Transcribe` | `language: "auto"\|"en"\|…` | PRO+ |
 | `Transform` | `semitones: -12..12`, `tempoPercent: 25..300`, `format` | all |

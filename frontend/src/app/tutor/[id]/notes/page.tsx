@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import KeyVersions, { useVersionParam, withVersion } from "@/components/tutor/KeyVersions";
 import NotesPiano from "@/components/tutor/NotesPiano";
 import { PlayerNotes, Segmented } from "@/components/tutor/StageParts";
 import { useStageSong } from "@/components/tutor/useStageSong";
@@ -26,7 +27,8 @@ export default function NotesStagePage() {
 
 function Stage({ advanced }: { advanced: boolean }) {
   const { id } = useParams<{ id: string }>();
-  const s = useStageSong(id, true);
+  const version = useVersionParam();
+  const s = useStageSong(id, true, false, version);
   const { detail, chords, notes, player, time, audioId, togglePlay, seek, pauseAt, playPart } = s;
   const [mode, setMode] = useState<Mode>("play");
   const [tutorTime, setTutorTime] = useState(0);
@@ -126,7 +128,7 @@ function Stage({ advanced }: { advanced: boolean }) {
 
   const job = s.activeJob("TranscribeNotes");
   if (!song) {
-    const last = detail.jobs.find((j) => j.jobType === "TranscribeNotes");
+    const last = s.jobs.find((j) => j.jobType === "TranscribeNotes");
     return (
       <div className="flex h-screen flex-col items-center justify-center gap-4 p-6 text-center">
         <h1 className="text-2xl font-bold">{detail.project.title}</h1>
@@ -137,7 +139,8 @@ function Stage({ advanced }: { advanced: boolean }) {
             <Button variant="primary" onClick={() => s.startJob("TranscribeNotes", { advancedChords: advanced })}>Detect keyboard and bass notes</Button>
           </>}
         <ErrorText error={s.notice} />
-        <Link href={`/tutor/${id}`} className="text-sm text-muted underline">Back to the chords</Link>
+        <Link href={withVersion(`/tutor/${id}`, version)} className="text-sm text-muted underline">Back to the chords</Link>
+        <KeyVersions projectId={id} version={version} />
       </div>
     );
   }
@@ -151,9 +154,10 @@ function Stage({ advanced }: { advanced: boolean }) {
         <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{detail.project.title}</h1>
         {chords.key && <span className="rounded-lg bg-accent/15 px-3 py-1 text-lg font-bold text-accent">Key: {pretty(chords.key.tonic)} {chords.key.mode}</span>}
         {detail.project.bpm && <span className="text-sm text-muted">{Math.round(detail.project.bpm)} BPM{detail.project.timeSignature && ` · ${detail.project.timeSignature}`}</span>}
+        <KeyVersions projectId={id} version={version} />
         <Segmented label="Mode" value={mode} onChange={switchMode} options={[["play", "Play along"], ["tutor", "Tutor mode"]]} />
-        <Link href={`/tutor/${id}/played`} className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-xs hover:border-muted">Played chords</Link>
-        <Link href={`/tutor/${id}`} className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-xs hover:border-muted">Audio chords</Link>
+        <Link href={withVersion(`/tutor/${id}/played`, version)} className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-xs hover:border-muted">Played chords</Link>
+        <Link href={withVersion(`/tutor/${id}`, version)} className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-xs hover:border-muted">Audio chords</Link>
         <Button size="sm" onClick={() => setShowList(!showList)} aria-pressed={showList}>All chords ({vocabulary.length})</Button>
         <Button size="sm" onClick={toggleFullscreen}>Full screen</Button>
       </header>

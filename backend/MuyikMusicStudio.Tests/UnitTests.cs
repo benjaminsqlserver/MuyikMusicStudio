@@ -101,3 +101,55 @@ public class PasswordPolicyTests
     [InlineData("Passw0rd!", true)]
     public void Enforces_policy(string password, bool ok) => Assert.Equal(ok, AuthController.PasswordIsStrong(password));
 }
+
+public class SongTransposerTests
+{
+    [Theory]
+    [InlineData("G", "major", 2, "A major")]
+    [InlineData("G", "major", -2, "F major")]
+    [InlineData("C", "major", 1, "Db major")]
+    [InlineData("C", "major", 6, "Gb major")]
+    [InlineData("E", "minor", -1, "Eb minor")]
+    [InlineData("E", "minor", 2, "F# minor")]
+    [InlineData("A", "minor", -11, "Bb minor")]
+    [InlineData("Bb", "major", 2, "C major")]
+    public void Keys_get_their_conventional_spelling(string tonic, string mode, int semitones, string expected)
+        => Assert.Equal(expected, SongTransposer.MoveKey(tonic, mode, semitones)?.Name);
+
+    [Fact]
+    public void Key_moves_with_its_alternatives_and_keeps_tempo()
+    {
+        var src = new MuyikMusicStudio.Api.Domain.MusicalKey
+        {
+            KeyName = "G major", Tonic = "G", Mode = "major", Confidence = 0.9, Bpm = 98, TimeSignature = "4/4",
+            AlternativesJson = """[{"name":"E minor","tonic":"E","mode":"minor","confidence":0.7}]""",
+        };
+        var id = Guid.NewGuid();
+        var k = SongTransposer.Key(src, 3, id)!;
+        Assert.Equal(("Bb major", "Bb", id, 98.0), (k.KeyName, k.Tonic, k.AudioFileId, k.Bpm!.Value));
+        Assert.Contains("\"G minor\"", k.AlternativesJson);
+        Assert.Null(SongTransposer.Key(null, 3, id));
+    }
+
+    [Fact]
+    public void Chord_chart_is_spelled_in_the_new_key()
+    {
+        var c = new MuyikMusicStudio.Api.Domain.DetectedChord { ChordName = "G/B", Root = "G", Quality = "", Bass = "B", StartSeconds = 1, EndSeconds = 2, Confidence = 0.8 };
+        var flat = SongTransposer.Chord(c, 3, flats: true, Guid.NewGuid());
+        Assert.Equal(("Bb/D", "Bb", "D", 1.0, 2.0), (flat.ChordName, flat.Root, flat.Bass, flat.StartSeconds, flat.EndSeconds));
+        Assert.Equal("N", SongTransposer.Chord(new MuyikMusicStudio.Api.Domain.DetectedChord { ChordName = "N" }, 3, true, Guid.NewGuid()).ChordName);
+    }
+
+    [Fact]
+    public void Played_notes_move_and_timing_is_kept()
+    {
+        var json = """{"keys":[{"start":0.5,"end":1,"midi":60,"velocity":0.7},{"start":0,"end":1,"midi":126,"velocity":0.1}],"bass":[{"start":0,"end":1,"midi":36,"velocity":0.8}],"beats":[0,0.5]}""";
+        using var doc = System.Text.Json.JsonDocument.Parse(SongTransposer.Notes(json, 2));
+        var keys = doc.RootElement.GetProperty("keys");
+        Assert.Equal(1, keys.GetArrayLength());   // 126 + 2 is beyond MIDI and is dropped
+        Assert.Equal(62, keys[0].GetProperty("midi").GetInt32());
+        Assert.Equal(0.5, keys[0].GetProperty("start").GetDouble());
+        Assert.Equal(38, doc.RootElement.GetProperty("bass")[0].GetProperty("midi").GetInt32());
+        Assert.Equal(2, doc.RootElement.GetProperty("beats").GetArrayLength());
+    }
+}

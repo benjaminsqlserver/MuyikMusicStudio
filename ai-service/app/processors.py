@@ -11,7 +11,7 @@ import librosa
 import numpy as np
 import scipy.signal as sps
 
-from . import analysis
+from . import analysis, notes
 from .audio_io import (AudioError, EncodeSpec, FFMPEG, decode, describe_output, encode, ffmpeg_has_filter, probe, run,
                        transcode)
 
@@ -39,9 +39,62 @@ def op_analyze(inputs: list[Path], params: dict, out: Path):
     meta = probe(inputs[0])
     y = decode(inputs[0], sr=22050, mono=True)[0]
     max_seconds = int(os.environ.get("ANALYSIS_MAX_SECONDS", "900"))
-    result = analysis.analyze(y[: 22050 * max_seconds], 22050, advanced_chords=bool(params.get("advancedChords", True)))
+    n = 22050 * max_seconds
+    harmonic = bass = None
+    engine = "nnls-chroma+viterbi"
+    if params.get("isolateInstruments"):
+        # High accuracy: singing and drums blur the harmony, so listen to the accompaniment only.
+        if not _demucs_available():
+            raise EngineUnavailable("High-accuracy chord detection needs Demucs (pip install demucs).")
+        stems, sep = _separate_demucs(decode(inputs[0], sr=SR)[:, : SR * max_seconds], 4)
+        to_mono = lambda x: librosa.resample(x.mean(0), orig_sr=SR, target_sr=22050)  # noqa: E731
+        harmonic, bass = to_mono(stems["other"]), to_mono(stems["bass"])
+        # Solo piano / a cappella recordings can leave these stems almost empty; then the full mix is the better source.
+        if np.sqrt(np.mean(harmonic ** 2)) < 0.05 * np.sqrt(np.mean(y ** 2)):
+            harmonic = bass = None
+        else:
+            engine += "+" + sep
+            m = min(len(harmonic), len(bass), len(y[:n]))
+            harmonic, bass = harmonic[:m], bass[:m]
+    result = analysis.analyze(y[:n], 22050, advanced_chords=bool(params.get("advancedChords", True)), harmonic=harmonic, bass=bass)
     result.update({k: meta[k] for k in ("duration_seconds", "sample_rate", "channels", "bit_depth", "bit_rate")})
-    return result, [], "librosa-chroma-templates+kk-key"
+    result["high_accuracy"] = harmonic is not None
+    return result, [], engine
+
+
+# --------------------------------------------------------------------------- keyboard + bass notes
+
+def op_transcribe_notes(inputs: list[Path], params: dict, out: Path):
+    """Writes down what the keyboard and bass players perform, and returns those two parts as audio.
+
+    `partsOnly` skips the note detection: it supplies the audio for a song whose notes are already known.
+    """
+    if not _demucs_available():
+        raise EngineUnavailable("Note detection needs Demucs to separate the instruments (pip install demucs).")
+    parts_only = bool(params.get("partsOnly"))
+    if not parts_only and not notes.model_available():
+        raise EngineUnavailable("Note detection needs onnxruntime and app/models/basic_pitch.onnx.")
+    max_seconds = int(os.environ.get("ANALYSIS_MAX_SECONDS", "900"))
+    audio = decode(inputs[0], sr=SR)[:, : SR * max_seconds]
+    stems, sep = _separate_demucs(audio, 6)
+    to_mono = lambda x: librosa.resample(x.mean(0), orig_sr=SR, target_sr=notes.SR)  # noqa: E731
+    # Pads, organs and synths land in "other", acoustic / electric piano in "piano": together they are the keyboard part.
+    keys_audio = stems["piano"] + stems["other"]
+    outputs = []
+    for name, data, category in (("bass", stems["bass"], "Bass"), ("keyboard", keys_audio, "Keys")):
+        path = encode(data, SR, out / name, EncodeSpec("mp3", "high"))
+        outputs.append(describe_output(path, path.name, category, name, f"Part: {name} ({sep})"))
+    if parts_only:
+        return {}, outputs, sep
+    keys, bass = notes.transcribe(to_mono(keys_audio), to_mono(stems["bass"]))
+    # The instruments are already separated, so the accurate chart costs only seconds and matches the notes shown with it.
+    bass_y = to_mono(stems["bass"])
+    harmonic = to_mono(keys_audio + stems["guitar"])
+    usable = bool(np.sqrt(np.mean(harmonic ** 2)) > 1e-3)
+    info = analysis.analyze(to_mono(audio), notes.SR, advanced_chords=bool(params.get("advancedChords", True)),
+                            harmonic=harmonic if usable else None, bass=bass_y if usable else None)
+    result = {"keys": [n.as_dict() for n in keys], "bass": [n.as_dict() for n in bass], "beats": info.pop("beats"), "analysis": info}
+    return result, outputs, f"{sep}+basic-pitch"
 
 
 # --------------------------------------------------------------------------- stem separation
@@ -458,5 +511,5 @@ def op_mixdown(inputs: list[Path], params: dict, out: Path):
 OPERATIONS = {
     "analyze": op_analyze, "separate": op_separate, "transcribe": op_transcribe, "transform": op_transform,
     "master": op_master, "vocal-pitch": op_vocal_pitch, "vocal-cleanup": op_vocal_cleanup,
-    "vocal-align": op_vocal_align, "harmony": op_harmony, "mixdown": op_mixdown,
+    "vocal-align": op_vocal_align, "harmony": op_harmony, "mixdown": op_mixdown, "transcribe-notes": op_transcribe_notes,
 }

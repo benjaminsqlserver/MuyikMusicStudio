@@ -21,6 +21,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<DetectedChord> DetectedChords => Set<DetectedChord>();
     public DbSet<MusicalKey> MusicalKeys => Set<MusicalKey>();
     public DbSet<LyricsTranscription> LyricsTranscriptions => Set<LyricsTranscription>();
+    public DbSet<NoteTranscription> NoteTranscriptions => Set<NoteTranscription>();
     public DbSet<PracticeSession> PracticeSessions => Set<PracticeSession>();
     public DbSet<SavedLoop> SavedLoops => Set<SavedLoop>();
     public DbSet<MasteringProject> MasteringProjects => Set<MasteringProject>();
@@ -203,6 +204,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasOne<MusicProject>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<AudioFile>().WithMany().HasForeignKey(x => x.AudioFileId).OnDelete(DeleteBehavior.NoAction);
             e.HasIndex(x => x.ProjectId);
+        });
+
+        b.Entity<NoteTranscription>(e =>
+        {
+            e.HasKey(x => x.NoteTranscriptionId);
+            e.Property(x => x.Engine).HasMaxLength(64);
+            e.HasOne<MusicProject>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<AudioFile>().WithMany().HasForeignKey(x => x.AudioFileId).OnDelete(DeleteBehavior.NoAction);
+            e.HasIndex(x => new { x.ProjectId, x.AudioFileId });
         });
 
         b.Entity<PracticeSession>(e =>

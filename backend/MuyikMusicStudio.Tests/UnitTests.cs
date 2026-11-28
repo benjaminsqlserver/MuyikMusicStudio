@@ -59,6 +59,24 @@ public class LyricsExporterTests
     }
 
     [Fact]
+    public void Notes_workbook_has_time_bass_and_keyboard_columns()
+    {
+        const string json = """{"keys":[{"start":1.5,"end":2,"midi":64,"velocity":0.5},{"start":1.52,"end":2,"midi":60,"velocity":0.5},{"start":62.25,"end":63,"midi":70,"velocity":0.5}],"bass":[{"start":1.51,"end":2,"midi":36,"velocity":0.8},{"start":3,"end":4,"midi":34,"velocity":0.8}],"beats":[]}""";
+        Assert.Equal([new(1.5, "C2", "C4, E4"), new(3, "Bb1", ""), new(62.25, "", "Bb4")], NotesExporter.Rows(json, true));
+        Assert.Equal("A#1", NotesExporter.Rows(json, false)[1].Bass);
+        Assert.Empty(NotesExporter.Rows("{}", false));
+
+        using var zip = new ZipArchive(new MemoryStream(NotesExporter.Xlsx(json, true)));
+        var xml = new Dictionary<string, System.Xml.Linq.XDocument>();
+        foreach (var e in zip.Entries) { using var s = e.Open(); xml[e.FullName] = System.Xml.Linq.XDocument.Load(s); }
+        var ns = xml["xl/worksheets/sheet1.xml"].Root!.Name.Namespace;
+        var rows = xml["xl/worksheets/sheet1.xml"].Descendants(ns + "row").ToList();
+        Assert.Equal(["Time", "Bass notes", "Piano/Keyboard notes"], rows[0].Elements(ns + "c").Select(x => x.Value));
+        Assert.Equal(4, rows.Count);
+        Assert.Equal(62.25, double.Parse(rows[3].Elements(ns + "c").First().Value, System.Globalization.CultureInfo.InvariantCulture) * 86400, 3);
+    }
+
+    [Fact]
     public void Pdf_has_valid_structure_and_paginates()
     {
         var lyrics = string.Join("\n", Enumerable.Range(1, 120).Select(i => $"Line {i} (with parens) \\ backslash"));

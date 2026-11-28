@@ -582,6 +582,45 @@ namespace MuyikMusicStudio.Api.Data.Migrations
                     b.ToTable("MusicalKeys");
                 });
 
+            modelBuilder.Entity("MuyikMusicStudio.Api.Domain.NoteTranscription", b =>
+                {
+                    b.Property<Guid>("NoteTranscriptionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AudioFileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("BassAudioFileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Engine")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid?>("KeysAudioFileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("NotesJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("NoteTranscriptionId");
+
+                    b.HasIndex("AudioFileId");
+
+                    b.HasIndex("ProjectId", "AudioFileId");
+
+                    b.ToTable("NoteTranscriptions");
+                });
+
             modelBuilder.Entity("MuyikMusicStudio.Api.Domain.PasswordResetToken", b =>
                 {
                     b.Property<Guid>("PasswordResetTokenId")
@@ -1172,6 +1211,21 @@ namespace MuyikMusicStudio.Api.Data.Migrations
                 });
 
             modelBuilder.Entity("MuyikMusicStudio.Api.Domain.MusicalKey", b =>
+                {
+                    b.HasOne("MuyikMusicStudio.Api.Domain.AudioFile", null)
+                        .WithMany()
+                        .HasForeignKey("AudioFileId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("MuyikMusicStudio.Api.Domain.MusicProject", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MuyikMusicStudio.Api.Domain.NoteTranscription", b =>
                 {
                     b.HasOne("MuyikMusicStudio.Api.Domain.AudioFile", null)
                         .WithMany()

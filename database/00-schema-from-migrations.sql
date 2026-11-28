@@ -768,3 +768,79 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261125141052_NoteTranscriptions'
+)
+BEGIN
+    CREATE TABLE [NoteTranscriptions] (
+        [NoteTranscriptionId] uniqueidentifier NOT NULL,
+        [ProjectId] uniqueidentifier NOT NULL,
+        [AudioFileId] uniqueidentifier NOT NULL,
+        [NotesJson] nvarchar(max) NOT NULL,
+        [Engine] nvarchar(64) NOT NULL,
+        [CreatedAt] datetime2 NOT NULL,
+        CONSTRAINT [PK_NoteTranscriptions] PRIMARY KEY ([NoteTranscriptionId]),
+        CONSTRAINT [FK_NoteTranscriptions_AudioFiles_AudioFileId] FOREIGN KEY ([AudioFileId]) REFERENCES [AudioFiles] ([AudioFileId]),
+        CONSTRAINT [FK_NoteTranscriptions_MusicProjects_ProjectId] FOREIGN KEY ([ProjectId]) REFERENCES [MusicProjects] ([ProjectId]) ON DELETE CASCADE
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261125141052_NoteTranscriptions'
+)
+BEGIN
+    CREATE INDEX [IX_NoteTranscriptions_AudioFileId] ON [NoteTranscriptions] ([AudioFileId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261125141052_NoteTranscriptions'
+)
+BEGIN
+    CREATE INDEX [IX_NoteTranscriptions_ProjectId_AudioFileId] ON [NoteTranscriptions] ([ProjectId], [AudioFileId]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261125141052_NoteTranscriptions'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261125141052_NoteTranscriptions', N'10.0.15');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261125161053_NotePartAudio'
+)
+BEGIN
+    ALTER TABLE [NoteTranscriptions] ADD [BassAudioFileId] uniqueidentifier NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261125161053_NotePartAudio'
+)
+BEGIN
+    ALTER TABLE [NoteTranscriptions] ADD [KeysAudioFileId] uniqueidentifier NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261125161053_NotePartAudio'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261125161053_NotePartAudio', N'10.0.15');
+END;
+
+COMMIT;
+GO
+

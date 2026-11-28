@@ -244,6 +244,7 @@ public class AudioController(AppDbContext db, IAudioStorage storage, AuditServic
         await db.DetectedChords.Where(c => c.AudioFileId == id).ExecuteDeleteAsync();
         await db.MusicalKeys.Where(c => c.AudioFileId == id).ExecuteDeleteAsync();
         await db.LyricsTranscriptions.Where(c => c.AudioFileId == id).ExecuteDeleteAsync();
+        await db.NoteTranscriptions.Where(c => c.AudioFileId == id).ExecuteDeleteAsync();
         await db.MasteringProjects.Where(m => m.OutputAudioFileId == id || m.InputAudioFileId == id).ExecuteDeleteAsync();
         await db.AudioProcessingJobs.Where(j => j.InputAudioFileId == id).ExecuteDeleteAsync();
         await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM dbo.AudioFiles WHERE AudioFileId = {id}");

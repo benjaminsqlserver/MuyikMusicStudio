@@ -260,7 +260,7 @@ public class JobProcessor(AppDbContext db, IAudioStorage storage, IAiServiceClie
         [JobType.Analyze] = "analyze", [JobType.Separate] = "separate", [JobType.Transcribe] = "transcribe",
         [JobType.Transform] = "transform", [JobType.Master] = "master", [JobType.VocalPitch] = "vocal-pitch",
         [JobType.VocalCleanup] = "vocal-cleanup", [JobType.VocalAlign] = "vocal-align", [JobType.Harmony] = "harmony",
-        [JobType.Mixdown] = "mixdown",
+        [JobType.Mixdown] = "mixdown", [JobType.TranscribeNotes] = "transcribe-notes",
     };
 
     public async Task RunAsync(Guid jobId, CancellationToken ct)
@@ -314,7 +314,8 @@ public class JobProcessor(AppDbContext db, IAudioStorage storage, IAiServiceClie
             job.ResultJson = JsonSerializer.Serialize(new
             {
                 engine = response.Engine,
-                result = response.Result.ValueKind == JsonValueKind.Undefined ? (object?)null : response.Result,
+                // A song has thousands of notes; they live in NoteTranscriptions, not in every job listing.
+                result = response.Result.ValueKind == JsonValueKind.Undefined || job.JobType == JobType.TranscribeNotes ? (object?)null : response.Result,
                 outputs = created.Select(c => new { c.AudioFileId, c.FileName, category = c.AudioCategory.ToString() }),
             });
             await db.SaveChangesAsync(ct);
@@ -400,6 +401,50 @@ public class JobProcessor(AppDbContext db, IAudioStorage storage, IAiServiceClie
         return created;
     }
 
+    /// <summary>Stores tempo, key and chords; replaces any earlier analysis of the same audio file.</summary>
+    private async Task PersistAnalysisAsync(AudioProcessingJob job, AudioFile input, JsonElement r, CancellationToken ct)
+    {
+        var project = await db.MusicProjects.FirstAsync(p => p.ProjectId == job.ProjectId, ct);
+        var bpm = GetDouble(r, "bpm");
+        var ts = r.TryGetProperty("time_signature", out var tsEl) ? tsEl.GetString() : null;
+        if (r.TryGetProperty("key", out var key) && key.ValueKind == JsonValueKind.Object)
+        {
+            await db.MusicalKeys.Where(k => k.AudioFileId == input.AudioFileId).ExecuteDeleteAsync(ct);
+            var mk = new MusicalKey
+            {
+                ProjectId = job.ProjectId, AudioFileId = input.AudioFileId,
+                KeyName = key.GetProperty("name").GetString() ?? "", Tonic = key.GetProperty("tonic").GetString() ?? "",
+                Mode = key.GetProperty("mode").GetString() ?? "", Confidence = key.GetProperty("confidence").GetDouble(),
+                Bpm = bpm, TimeSignature = ts,
+                AlternativesJson = key.TryGetProperty("alternatives", out var alt) ? alt.GetRawText() : null,
+            };
+            db.MusicalKeys.Add(mk);
+            if (input.AudioFileId == project.OriginalAudioFileId) project.KeyName = mk.KeyName;
+        }
+        if (r.TryGetProperty("chords", out var chords) && chords.ValueKind == JsonValueKind.Array)
+        {
+            await db.DetectedChords.Where(c => c.AudioFileId == input.AudioFileId).ExecuteDeleteAsync(ct);
+            var i = 0;
+            foreach (var c in chords.EnumerateArray())
+                db.DetectedChords.Add(new DetectedChord
+                {
+                    ProjectId = job.ProjectId, AudioFileId = input.AudioFileId, OrderIndex = i++,
+                    StartSeconds = c.GetProperty("start").GetDouble(), EndSeconds = c.GetProperty("end").GetDouble(),
+                    ChordName = c.GetProperty("name").GetString() ?? "N", Root = c.GetProperty("root").GetString() ?? "",
+                    Quality = c.GetProperty("quality").GetString() ?? "",
+                    Bass = c.TryGetProperty("bass", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString() : null,
+                    Confidence = c.GetProperty("confidence").GetDouble(),
+                });
+        }
+        if (input.AudioFileId == project.OriginalAudioFileId)
+        {
+            project.Bpm = bpm ?? project.Bpm;
+            project.TimeSignature = ts ?? project.TimeSignature;
+            project.DurationSeconds = input.DurationSeconds;
+            project.UpdatedAt = DateTime.UtcNow;
+        }
+    }
+
     private async Task PersistResultsAsync(AudioProcessingJob job, AudioFile input, AiResponse response, List<AudioFile> created, CancellationToken ct)
     {
         var r = response.Result;
@@ -414,45 +459,7 @@ public class JobProcessor(AppDbContext db, IAudioStorage storage, IAiServiceClie
                 input.BitRate = (int?)GetDouble(r, "bit_rate") ?? input.BitRate;
                 input.UpdatedAt = DateTime.UtcNow;
 
-                var project = await db.MusicProjects.FirstAsync(p => p.ProjectId == job.ProjectId, ct);
-                var bpm = GetDouble(r, "bpm");
-                var ts = r.TryGetProperty("time_signature", out var tsEl) ? tsEl.GetString() : null;
-                if (r.TryGetProperty("key", out var key) && key.ValueKind == JsonValueKind.Object)
-                {
-                    await db.MusicalKeys.Where(k => k.AudioFileId == input.AudioFileId).ExecuteDeleteAsync(ct);
-                    var mk = new MusicalKey
-                    {
-                        ProjectId = job.ProjectId, AudioFileId = input.AudioFileId,
-                        KeyName = key.GetProperty("name").GetString() ?? "", Tonic = key.GetProperty("tonic").GetString() ?? "",
-                        Mode = key.GetProperty("mode").GetString() ?? "", Confidence = key.GetProperty("confidence").GetDouble(),
-                        Bpm = bpm, TimeSignature = ts,
-                        AlternativesJson = key.TryGetProperty("alternatives", out var alt) ? alt.GetRawText() : null,
-                    };
-                    db.MusicalKeys.Add(mk);
-                    if (input.AudioFileId == project.OriginalAudioFileId) project.KeyName = mk.KeyName;
-                }
-                if (r.TryGetProperty("chords", out var chords) && chords.ValueKind == JsonValueKind.Array)
-                {
-                    await db.DetectedChords.Where(c => c.AudioFileId == input.AudioFileId).ExecuteDeleteAsync(ct);
-                    var i = 0;
-                    foreach (var c in chords.EnumerateArray())
-                        db.DetectedChords.Add(new DetectedChord
-                        {
-                            ProjectId = job.ProjectId, AudioFileId = input.AudioFileId, OrderIndex = i++,
-                            StartSeconds = c.GetProperty("start").GetDouble(), EndSeconds = c.GetProperty("end").GetDouble(),
-                            ChordName = c.GetProperty("name").GetString() ?? "N", Root = c.GetProperty("root").GetString() ?? "",
-                            Quality = c.GetProperty("quality").GetString() ?? "",
-                            Bass = c.TryGetProperty("bass", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString() : null,
-                            Confidence = c.GetProperty("confidence").GetDouble(),
-                        });
-                }
-                if (input.AudioFileId == project.OriginalAudioFileId)
-                {
-                    project.Bpm = bpm ?? project.Bpm;
-                    project.TimeSignature = ts ?? project.TimeSignature;
-                    project.DurationSeconds = input.DurationSeconds;
-                    project.UpdatedAt = DateTime.UtcNow;
-                }
+                await PersistAnalysisAsync(job, input, r, ct);
                 break;
             }
             case JobType.Transcribe:
@@ -464,6 +471,31 @@ public class JobProcessor(AppDbContext db, IAudioStorage storage, IAiServiceClie
                     Language = r.TryGetProperty("language", out var lang) ? lang.GetString() ?? "" : "",
                     Text = r.TryGetProperty("text", out var t) ? t.GetString() ?? "" : "",
                     SegmentsJson = r.TryGetProperty("segments", out var seg) ? seg.GetRawText() : "[]",
+                });
+                break;
+            }
+            case JobType.TranscribeNotes:
+            {
+                var bassId = created.FirstOrDefault(c => c.AudioCategory == AudioCategory.Bass)?.AudioFileId;
+                var keysId = created.FirstOrDefault(c => c.AudioCategory == AudioCategory.Keys)?.AudioFileId;
+                if (!r.TryGetProperty("keys", out _))
+                {
+                    // "partsOnly": the notes are already known, only the players' audio was asked for.
+                    await db.NoteTranscriptions.Where(n => n.AudioFileId == input.AudioFileId)
+                        .ExecuteUpdateAsync(s => s.SetProperty(n => n.BassAudioFileId, bassId).SetProperty(n => n.KeysAudioFileId, keysId), ct);
+                    break;
+                }
+                await db.NoteTranscriptions.Where(n => n.AudioFileId == input.AudioFileId).ExecuteDeleteAsync(ct);
+                if (r.TryGetProperty("analysis", out var analysis) && analysis.ValueKind == JsonValueKind.Object)
+                    await PersistAnalysisAsync(job, input, analysis, ct);
+                var played = new Dictionary<string, JsonElement>();
+                foreach (var part in new[] { "keys", "bass", "beats" })
+                    if (r.TryGetProperty(part, out var el)) played[part] = el;
+                db.NoteTranscriptions.Add(new NoteTranscription
+                {
+                    ProjectId = job.ProjectId, AudioFileId = input.AudioFileId, NotesJson = JsonSerializer.Serialize(played),
+                    BassAudioFileId = bassId, KeysAudioFileId = keysId,
+                    Engine = response.Engine.Length > 64 ? response.Engine[..64] : response.Engine,
                 });
                 break;
             }

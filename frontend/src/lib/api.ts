@@ -43,6 +43,17 @@ export function audioUrl(audioFileId: string, kind: "stream" | "download" = "str
 export async function downloadFile(path: string, fallbackName: string) {
   const res = await fetch(`${API_URL}${path}`, { headers: { Authorization: `Bearer ${getToken()}` } });
   if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({})))?.error || "Download failed");
+  await saveBlob(res, fallbackName);
+}
+
+/** POSTs JSON and saves the file the API sends back (e.g. a generated Word document). */
+export async function downloadPost(path: string, json: unknown, fallbackName: string) {
+  const res = await fetch(`${API_URL}${path}`, { method: "POST", headers: { Authorization: `Bearer ${getToken()}`, "Content-Type": "application/json" }, body: JSON.stringify(json) });
+  if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({})))?.error || "Download failed");
+  await saveBlob(res, fallbackName);
+}
+
+async function saveBlob(res: Response, fallbackName: string) {
   const blob = await res.blob();
   const cd = res.headers.get("Content-Disposition") || "";
   const m = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i.exec(cd);

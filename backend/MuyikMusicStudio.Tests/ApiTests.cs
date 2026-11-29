@@ -372,6 +372,67 @@ public class ApiTests(ApiFixture api)
         Assert.StartsWith("%PDF-1.4", System.Text.Encoding.ASCII.GetString(pdf, 0, 8));
     }
 
+    private static async Task<string> ChordSheetXmlAsync(HttpResponseMessage r)
+    {
+        Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync());
+        Assert.Equal("application/vnd.openxmlformats-officedocument.wordprocessingml.document", r.Content.Headers.ContentType!.MediaType);
+        using var zip = new System.IO.Compression.ZipArchive(await r.Content.ReadAsStreamAsync());
+        using var reader = new StreamReader(zip.GetEntry("word/document.xml")!.Open());
+        return System.Xml.Linq.XDocument.Parse(await reader.ReadToEndAsync()).Root!.Value;
+    }
+
+    [Fact]
+    public async Task Chord_sheet_prints_audio_and_played_chords_above_the_lyrics_as_word()
+    {
+        var c = await api.UserClientAsync();
+        var projectId = await CreateProjectAsync(c, "Amazing Grace");
+        var id = await UploadAsync(c, projectId, ApiFixture.Wav(2));
+        var quick = (await Json(await c.GetAsync($"/api/projects/{projectId}"))).GetProperty("jobs").EnumerateArray().First().GetProperty("jobId").GetGuid();
+        await WaitForJobAsync(c, quick);   // C major: C (0-1 s), G/B (1-2 s)
+
+        // Without lyrics: a bar-by-bar chart and a note saying so.
+        var chart = await ChordSheetXmlAsync(await c.PostAsJsonAsync($"/api/projects/{projectId}/chord-sheet", new { source = "audio" }));
+        Assert.Contains("| C G/B |", chart);
+        Assert.Contains("No lyrics have been transcribed", chart);
+
+        var segments = """[{"start":0,"end":2,"text":"Amazing grace","words":[{"start":0,"end":0.9,"word":"Amazing"},{"start":1.0,"end":2,"word":"grace"}]}]""";
+        await Json(await c.PutAsJsonAsync($"/api/projects/{projectId}/lyrics", new { text = "Amazing grace", segmentsJson = segments, language = "en" }));
+        var audio = await c.PostAsJsonAsync($"/api/projects/{projectId}/chord-sheet", new { source = "audio" });
+        Assert.EndsWith("audio chord sheet.docx", audio.Content.Headers.ContentDisposition!.FileNameStar);
+        var text = await ChordSheetXmlAsync(audio);
+        Assert.Contains("C       G/B", text);           // G/B over "grace"
+        Assert.Contains("Amazing grace", text);
+        Assert.Contains("Key: C major", text);
+        Assert.Contains("120 BPM", text);
+        Assert.DoesNotContain("No lyrics", text);
+
+        // Played chords come from the Chord Tutor (the names it shows), passing chords can be left out.
+        var played = new { source = "played", minSeconds = 0.5, chords = new object[]
+        {
+            new { start = 0.0, end = 1.0, name = "E♭maj7" }, new { start = 1.0, end = 1.2, name = "F" }, new { start = 1.2, end = 2.0, name = "B♭ (single note)" },
+        } };
+        var sheet = await c.PostAsJsonAsync($"/api/projects/{projectId}/chord-sheet", played);
+        Assert.EndsWith("played chord sheet.docx", sheet.Content.Headers.ContentDisposition!.FileNameStar);
+        var playedText = await ChordSheetXmlAsync(sheet);
+        Assert.Contains("Ebmaj7", playedText);
+        Assert.Contains("Bb", playedText);
+        Assert.DoesNotContain("F ", playedText.Split("Played chords")[1].Split("Chords in this song")[0]);
+        Assert.Contains("Chords in this song (2)", playedText);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/api/projects/{projectId}/chord-sheet", new { source = "played" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/api/projects/{projectId}/chord-sheet", new { source = "guitar" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await (await api.UserClientAsync()).PostAsJsonAsync($"/api/projects/{projectId}/chord-sheet", new { source = "audio" })).StatusCode);
+
+        // A key version prints its own key with the original's lyrics.
+        var job = await Json(await c.PostAsJsonAsync($"/api/projects/{projectId}/song-versions", new { semitones = 2 }));
+        await WaitForJobAsync(c, job.GetProperty("jobId").GetGuid());
+        var vid = (await Json(await c.GetAsync($"/api/projects/{projectId}/song-versions"))).GetProperty("versions")[0].GetProperty("audioFileId").GetGuid();
+        var version = await ChordSheetXmlAsync(await c.PostAsJsonAsync($"/api/projects/{projectId}/chord-sheet", new { source = "audio", audioFileId = vid }));
+        Assert.Contains("Key: D major (+2 from C major)", version);
+        Assert.Contains("D       A/C#", version);
+        Assert.Contains("Amazing grace", version);
+    }
+
     [Fact]
     public async Task Loops_and_practice_sessions_are_saved()
     {

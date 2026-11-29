@@ -153,3 +153,100 @@ public class SongTransposerTests
         Assert.Equal(2, doc.RootElement.GetProperty("beats").GetArrayLength());
     }
 }
+
+public class ChordSheetTests
+{
+    private static SheetSegment Line(double start, double end, params (double, string)[] words) =>
+        new(start, end, string.Join(" ", words.Select(w => w.Item2)), words);
+
+    [Fact]
+    public void Chords_sit_above_the_word_sung_when_they_start()
+    {
+        var chords = new List<SheetChord> { new(0, 1.2, "C"), new(1.2, 2.6, "G/B"), new(2.6, 4, "Am") };
+        var lyrics = new[] { Line(0.1, 3.9, (0.1, "Amazing"), (1.2, "grace"), (1.8, "how"), (2.6, "sweet")) };
+        var l = Assert.Single(ChordSheet.Layout(chords, lyrics, null));
+        Assert.Equal("Amazing grace how sweet", l.Lyrics);
+        Assert.Equal("C       G/B       Am", l.Chords);
+        Assert.Equal(l.Lyrics.IndexOf("grace"), l.Chords.IndexOf("G/B"));
+        Assert.Equal(l.Lyrics.IndexOf("sweet"), l.Chords.IndexOf("Am"));
+    }
+
+    [Fact]
+    public void Intro_instrumental_and_outro_get_their_own_rows_and_held_chords_are_repeated()
+    {
+        var chords = new List<SheetChord> { new(0, 4, "D"), new(4, 8, "A"), new(8, 14, "Bm"), new(14, 20, "G"), new(20, 24, "D"), new(24, 30, "A") };
+        var lyrics = new[] { Line(8, 12, (8, "first"), (10, "line")), Line(19.8, 23, (19.8, "second"), (21, "line")) };
+        var rows = ChordSheet.Layout(chords, lyrics, null);
+        Assert.Equal("Intro", rows[0].Label);
+        Assert.Equal("D   A", rows[1].Chords);
+        var first = rows.First(r => r.Lyrics == "first line");
+        Assert.StartsWith("Bm", first.Chords);
+        Assert.Contains(rows, r => r.Label == "Instrumental");
+        var second = rows.First(r => r.Lyrics == "second line");
+        Assert.StartsWith("D", second.Chords);   // G (14 s) is an instrumental; D starts with the word
+        Assert.Equal("Outro", rows[rows.FindLastIndex(r => r.Label != null)].Label);
+        Assert.Equal("A", rows[^1].Chords);
+    }
+
+    [Fact]
+    public void A_line_without_a_chord_change_repeats_the_chord_still_sounding()
+    {
+        var chords = new List<SheetChord> { new(0, 10, "E") };
+        var lyrics = new[] { Line(2, 4, (2, "hold")), Line(5, 7, (5, "on")) };
+        Assert.All(ChordSheet.Layout(chords, lyrics, null).Where(r => r.Lyrics != ""), r => Assert.Equal("E", r.Chords));
+    }
+
+    [Fact]
+    public void Passing_chords_fold_into_the_chord_before_and_names_print_plainly()
+    {
+        var s = ChordSheet.Simplify([new(0, 2, "B♭maj7"), new(2, 2.2, "F♯m"), new(2.2, 4, "B♭maj7"), new(4, 5, "N"), new(5, 6, "E (single note)")], minSeconds: 0.5);
+        Assert.Equal(["Bbmaj7", "E"], s.Select(c => c.Name));
+        Assert.Equal(4, s[0].End);
+        Assert.Equal(3, ChordSheet.Simplify([new(0, 2, "C"), new(2, 2.2, "D"), new(2.2, 4, "C")]).Count);
+    }
+
+    [Fact]
+    public void Long_lines_wrap_with_every_chord_still_over_its_word()
+    {
+        var words = Enumerable.Range(0, 30).Select(i => (i * 1.0, $"word{i}")).ToArray();
+        var chords = Enumerable.Range(0, 6).Select(i => new SheetChord(i * 5, i * 5 + 5, $"C{i}")).ToList();
+        var rows = ChordSheet.Layout(chords, [Line(0, 30, words)], null);
+        Assert.True(rows.Count >= 2);
+        Assert.All(rows, r => Assert.True(r.Lyrics.Length <= ChordSheet.Width));
+        foreach (var r in rows)
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(r.Chords, @"C(\d)"))
+                Assert.Equal(r.Lyrics.IndexOf($"word{int.Parse(m.Groups[1].Value) * 5}"), m.Index);
+    }
+
+    [Fact]
+    public void Without_lyrics_the_sheet_is_a_bar_chart()
+    {
+        var chords = new List<SheetChord> { new(1, 3, "C"), new(3, 5, "G"), new(5, 6, "Am"), new(6, 9, "F") };
+        var rows = ChordSheet.Layout(chords, [], barSeconds: 2);
+        Assert.Equal(" 0:01  | C     | G     | Am F  | /     |", Assert.Single(rows).Chords);
+        Assert.Equal(" 0:01  C   G   Am   F", Assert.Single(ChordSheet.Layout(chords, [], barSeconds: null)).Chords);
+    }
+
+    [Fact]
+    public void Lyric_segments_are_read_from_the_transcription()
+    {
+        var segs = ChordSheet.Segments("""[{"start":0,"end":1,"text":"Amazing grace","words":[{"start":0,"end":0.5,"word":" Amazing"},{"start":0.5,"end":1,"word":" grace"}]},{"start":2,"end":3,"text":"edited line"},{"start":4,"end":5,"text":"  "}]""");
+        Assert.Equal(2, segs.Count);
+        Assert.Equal(["Amazing", "grace"], segs[0].Words.Select(w => w.Word));
+        Assert.Empty(segs[1].Words);
+        Assert.Empty(ChordSheet.Segments("not json"));
+    }
+
+    [Fact]
+    public void Word_document_is_a_valid_package()
+    {
+        var docx = ChordSheet.Docx("Song <&>", "Key: C major", [new(null, "C   G", "words here"), new("Outro", "", ""), new(null, "", "")], ["C", "G"], "note");
+        using var zip = new ZipArchive(new MemoryStream(docx));
+        Assert.NotNull(zip.GetEntry("[Content_Types].xml"));
+        using var r = new StreamReader(zip.GetEntry("word/document.xml")!.Open());
+        var xml = System.Xml.Linq.XDocument.Parse(r.ReadToEnd()).ToString();
+        Assert.Contains("Song &lt;&amp;&gt;", xml);
+        Assert.Contains("C   G", xml);
+        Assert.Contains("Consolas", xml);
+    }
+}

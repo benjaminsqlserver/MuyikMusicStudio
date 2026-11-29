@@ -138,7 +138,7 @@ public class AiServiceClient(HttpClient http) : IAiServiceClient
 public class JobService(AppDbContext db, PlanService plans, IJobNotifier notifier)
 {
     public async Task<AudioProcessingJob> CreateAsync(Guid userId, Guid projectId, Guid inputAudioFileId, JobType type,
-        Dictionary<string, object?>? parameters = null)
+        Dictionary<string, object?>? parameters = null, Action<AudioProcessingJob>? attach = null)
     {
         parameters ??= new();
         var input = await db.AudioFiles.AsNoTracking()
@@ -173,6 +173,8 @@ public class JobService(AppDbContext db, PlanService plans, IJobNotifier notifie
             Priority = plan.PriorityProcessing ? 10 : 0,
         };
         db.AudioProcessingJobs.Add(job);
+        // Rows that belong to the job are saved with it, before any worker can pick it up.
+        attach?.Invoke(job);
         await db.SaveChangesAsync();
         await notifier.NotifyAsync(job);
         return job;

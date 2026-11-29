@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import NotesPiano from "@/components/tutor/NotesPiano";
+import ChordSheetButton from "@/components/tutor/ChordSheetButton";
 import KeyVersions, { useVersionParam, withVersion } from "@/components/tutor/KeyVersions";
 import { PlayerNotes, Segmented } from "@/components/tutor/StageParts";
 import { Mix, useStageSong } from "@/components/tutor/useStageSong";
@@ -173,6 +174,8 @@ function Stage({ advanced }: { advanced: boolean }) {
         <KeyVersions projectId={id} version={version} />
         <Segmented label="Mode" value={mode} onChange={switchMode} options={[["play", "Play along"], ["tutor", "Tutor mode"]]} />
         <Button size="sm" onClick={download} loading={downloading} title="Time, bass notes and piano/keyboard notes">Download Excel</Button>
+        <ChordSheetButton projectId={id} audioFileId={audioId} originalAudioFileId={detail.project.originalAudioFileId} source="played" beatSeconds={detail.project.bpm ? 60 / detail.project.bpm : undefined}
+          chords={() => changes.flatMap((c) => (c.chord ? [{ start: c.start, end: c.end, name: title(c.chord) }] : []))} />
         <Link href={withVersion(`/tutor/${id}/notes`, version)} className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-xs hover:border-muted">Actual notes</Link>
         <Button size="sm" onClick={() => setShowList(!showList)} aria-pressed={showList}>All chords ({vocabulary.length})</Button>
         <Button size="sm" onClick={toggleFullscreen}>Full screen</Button>

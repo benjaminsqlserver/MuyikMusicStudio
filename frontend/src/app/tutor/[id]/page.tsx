@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ChordSheetButton from "@/components/tutor/ChordSheetButton";
 import KeyVersions, { useVersionParam, withVersion } from "@/components/tutor/KeyVersions";
 import StagePiano from "@/components/tutor/StagePiano";
 import { useStageSong } from "@/components/tutor/useStageSong";
@@ -162,6 +163,7 @@ function Stage({ advanced }: { advanced: boolean }) {
         </div>
         <Link href={withVersion(`/tutor/${id}/played`, version)} className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-xs hover:border-muted">Played chords</Link>
         <Link href={withVersion(`/tutor/${id}/notes`, version)} className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-xs hover:border-muted">Actual notes</Link>
+        <ChordSheetButton projectId={id} audioFileId={audioId} originalAudioFileId={detail.project.originalAudioFileId} source="audio" beatSeconds={detail.project.bpm ? 60 / detail.project.bpm : undefined} />
         <Button size="sm" onClick={() => setShowList(!showList)} aria-pressed={showList}>All chords ({vocabulary.length})</Button>
         <Button size="sm" onClick={toggleFullscreen}>Full screen</Button>
       </header>

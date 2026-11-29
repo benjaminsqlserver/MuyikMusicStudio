@@ -179,6 +179,65 @@ public class ProjectsController(AppDbContext db, PlanService plans, JobService j
         return File(NotesExporter.Xlsx(n.NotesJson, NotesExporter.UsesFlats(key)), NotesExporter.Mime, $"{SafeName(p.Title)} - notes.xlsx");
     }
 
+    /// <summary>A printable chord sheet (Word): the chords above the transcribed lyrics, or a bar-by-bar chart without lyrics.
+    /// <c>source = "audio"</c> uses the stored chord chart of the audio file; <c>"played"</c> takes the chords named from the
+    /// played notes, which the Chord Tutor computes, in <c>chords</c>.</summary>
+    [HttpPost("{id:guid}/chord-sheet")]
+    public async Task<IActionResult> ChordSheetDocx(Guid id, ChordSheetRequest req)
+    {
+        var p = await OwnedAsync(id);
+        var fid = req.AudioFileId ?? p.OriginalAudioFileId;
+        if (fid == null) return BadRequest(new { error = "Upload the song first." });
+        if (!await db.AudioFiles.AnyAsync(a => a.AudioFileId == fid && a.ProjectId == id)) return NotFound(new { error = "Audio file not found." });
+
+        List<SheetChord> chords;
+        string source;
+        switch (req.Source?.ToLowerInvariant())
+        {
+            case "audio":
+                chords = (await db.DetectedChords.Where(c => c.ProjectId == id && c.AudioFileId == fid).OrderBy(c => c.OrderIndex).ToListAsync())
+                    .Select(c => new SheetChord(c.StartSeconds, c.EndSeconds, c.ChordName)).ToList();
+                source = "Audio chords (detected from the recording)";
+                break;
+            case "played":
+                if (req.Chords is not { Count: > 0 and <= 20000 } list) return BadRequest(new { error = "Send the played chords (1 to 20000)." });
+                chords = list.Select(c => new SheetChord(c.Start, c.End, (c.Name ?? "").Length > 40 ? c.Name![..40] : c.Name ?? "")).ToList();
+                source = "Played chords (named from the notes the bass and keyboard players play)";
+                break;
+            default:
+                return BadRequest(new { error = "Source must be audio or played." });
+        }
+        chords = ChordSheet.Simplify(chords, Math.Clamp(req.MinSeconds, 0, 4));
+        if (chords.Count == 0) return NotFound(new { error = "No chords have been detected for this song yet." });
+
+        // Lyrics belong to the song, so a key version (same tempo) uses the original's.
+        var lyrics = await db.LyricsTranscriptions.Where(l => l.ProjectId == id).OrderByDescending(l => l.UpdatedAt).FirstOrDefaultAsync();
+        var segments = ChordSheet.Segments(lyrics?.SegmentsJson);
+        var key = await db.MusicalKeys.Where(k => k.ProjectId == id && k.AudioFileId == fid).OrderByDescending(k => k.DetectedAt).FirstOrDefaultAsync();
+        var version = await db.SongVersions.FirstOrDefaultAsync(v => v.ProjectId == id && v.AudioFileId == fid);
+        string? from = null;
+        if (version != null)
+            from = (await db.MusicalKeys.Where(k => k.AudioFileId == version.SourceAudioFileId).OrderByDescending(k => k.DetectedAt).Select(k => k.KeyName).FirstOrDefaultAsync())
+                is { } original ? $" ({version.Semitones:+0;-0} from {original})" : $" ({version.Semitones:+0;-0} semitones)";
+        var beats = int.TryParse(p.TimeSignature?.Split('/')[0], out var b) && b is > 0 and <= 16 ? b : 4;
+        double? bar = p.Bpm is > 20 and < 400 ? beats * 60.0 / p.Bpm.Value : null;
+
+        var facts = new List<string>();
+        if (key != null) facts.Add($"Key: {ChordSheet.Clean(key.KeyName)}{from}");
+        if (p.Bpm != null) facts.Add($"{Math.Round(p.Bpm.Value)} BPM");
+        if (p.TimeSignature != null) facts.Add(p.TimeSignature);
+        facts.Add(source);
+        string? note = segments.Count > 0 ? null
+            : lyrics != null && lyrics.Text.Trim() != ""
+                ? "The lyrics have no timings (they were edited line by line), so this sheet shows the chords bar by bar. Transcribe the lyrics again to place the chords above the words."
+                : "No lyrics have been transcribed for this song yet, so this sheet shows the chords bar by bar. Transcribe the lyrics to print the chords above the words.";
+        var title = string.IsNullOrWhiteSpace(p.Artist) ? p.Title : $"{p.Title} — {p.Artist}";
+        var docx = ChordSheet.Docx(title, string.Join("  ·  ", facts), ChordSheet.Layout(chords, segments, bar), ChordSheet.Vocabulary(chords), note);
+        await audit.LogAsync(User.UserId(), "chord-sheet.export", "MusicProject", id.ToString(), req.Source);
+        var keyPart = key != null ? $" - {ChordSheet.Clean(key.KeyName)}" : "";
+        return File(docx, ChordSheet.Mime, $"{SafeName(p.Title)}{keyPart} - {(req.Source!.ToLowerInvariant() == "played" ? "played" : "audio")} chord sheet.docx");
+    }
+
     // ------------------------------------------------------------- practice
 
     [HttpGet("{id:guid}/loops")]
@@ -287,14 +346,17 @@ public class ProjectsController(AppDbContext db, PlanService plans, JobService j
         {
             ["preset"] = req.Preset, ["format"] = req.ExportFormat, ["quality"] = req.Quality, ["settings"] = req.Settings ?? new(),
         };
-        var job = await jobs.CreateAsync(User.UserId(), id, req.AudioFileId, JobType.Master, parameters);
-        var mp = new MasteringProject
+        MasteringProject? mp = null;
+        // Saved together with the job: a worker that finishes the job first would otherwise leave this row "Queued".
+        var job = await jobs.CreateAsync(User.UserId(), id, req.AudioFileId, JobType.Master, parameters, j =>
         {
-            UserId = User.UserId(), ProjectId = id, InputAudioFileId = req.AudioFileId, JobId = job.JobId, Preset = req.Preset,
-            ExportFormat = req.ExportFormat, SettingsJson = JsonSerializer.Serialize(parameters),
-        };
-        db.MasteringProjects.Add(mp);
-        await db.SaveChangesAsync();
+            mp = new MasteringProject
+            {
+                UserId = User.UserId(), ProjectId = id, InputAudioFileId = req.AudioFileId, JobId = j.JobId, Preset = req.Preset,
+                ExportFormat = req.ExportFormat, SettingsJson = JsonSerializer.Serialize(parameters),
+            };
+            db.MasteringProjects.Add(mp);
+        });
         return Ok(new { masteringProject = mp, job });
     }
 
@@ -406,6 +468,9 @@ public class ProjectsController(AppDbContext db, PlanService plans, JobService j
 }
 
 public record SongVersionRequest([Range(-11, 11)] int Semitones);
+public record SheetChordDto(double Start, double End, string? Name);
+/// <param name="MinSeconds">Chords shorter than this (passing chords) are folded into the chord before; 0 keeps every chord.</param>
+public record ChordSheetRequest([Required] string Source, Guid? AudioFileId, List<SheetChordDto>? Chords, double MinSeconds = 0);
 public record BatchJobRequest([Required] string JobType, [Required] List<Guid> AudioFileIds, Dictionary<string, object?>? Parameters);
 
 public static class MasteringPresets

@@ -31,6 +31,7 @@ All endpoints except `auth/register|login|forgot-password|reset-password`, `acco
 | GET | `/{id}/chords?audioFileId=` | `{key, chords[], progression{uniqueChords, mainProgression, romanNumerals, …}}` |
 | GET | `/{id}/notes?audioFileId=` | `{engine, createdAt, notes{keys[], bass[], beats[]}, bassAudioFileId?, keysAudioFileId?}` with notes `{start, end, midi, velocity}`; 204 until a `TranscribeNotes` job completes. |
 | GET | `/{id}/notes/export?audioFileId=` | Excel workbook (.xlsx): Time, Bass notes, Piano/Keyboard notes. One row per strike. |
+| POST | `/{id}/chord-sheet` | `{source: "audio"|"played", audioFileId?, chords?: [{start, end, name}], minSeconds?}` → Word chord sheet (.docx): chords above the transcribed lyrics (bar-by-bar chart without timed lyrics). `audio` uses the stored chord chart of `audioFileId` (default: the original); `played` prints the given chords (as named by the Chord Tutor, max 20000). `minSeconds` folds shorter (passing) chords into the one before. |
 | GET/POST | `/{id}/loops` | `{name, startSeconds, endSeconds, tempoPercent}` |
 | DELETE | `/{id}/loops/{loopId}` | |
 | GET/POST | `/{id}/practice-sessions` | `{durationSeconds, tempoPercent, transposeSemitones, notes}` |
